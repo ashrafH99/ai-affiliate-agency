@@ -6,7 +6,7 @@ The app never posts to TikTok and never asks for a TikTok login.
 
 ## Online dashboard (no install)
 
-`online/` is a version of the dashboard that runs entirely as a claude.ai artifact. The team thinks with the viewer's own Claude plan, and videos are drawn and encoded in the browser (H.264 with music and on-screen text, no voice). It needs a current Chrome, Edge or Safari on a computer, and the page must stay open while the team works. `npm run online:build` writes the page to `online/dist`.
+`online/` is a version of the dashboard that runs entirely as a claude.ai artifact. The team thinks with the viewer's own Claude plan, and videos are drawn and encoded in the browser (H.264 with music and on-screen text). You can record your own voiceover line by line on a finished video. It needs a current Chrome, Edge or Safari on a computer, and the page must stay open while the team works. `npm run online:build` writes the page to `online/dist`.
 
 ## Try it first, free
 

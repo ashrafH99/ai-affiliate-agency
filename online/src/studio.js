@@ -153,7 +153,7 @@ export async function makeVideo({ scenes, art, seed, onProgress, signal }) {
   return { blob, thumb, ...(await inspect(blob, plan.total)) };
 }
 /** Opens the finished file and measures it, so a broken file is never filed as completed. */
-async function inspect(blob, expected) {
+export async function inspect(blob, expected) {
   const input = new Input({ formats: ALL_FORMATS, source: new BufferSource(await blob.arrayBuffer()) });
   const v = await input.getPrimaryVideoTrack(), a = await input.getPrimaryAudioTrack(), duration = await input.computeDuration();
   if (!v || !a || v.displayWidth !== W || v.displayHeight !== H || Math.abs(duration - expected) > 0.6 || blob.size < 100_000) throw new Error("The finished file did not pass its check.");

@@ -72,6 +72,7 @@ export function log(who, text, ok = true) {
 const FIRST_VIDEO = {
   id: "lids", productName: "Penutup silikon regang", title: "Penutup silikon regang: penutup bekas hilang?", format: "problem_solution", hook_style: "question", stage: "completed", status: "pending", favourite: false, version: 1, created: 1798223700000, planned_for: "2026-12-28T12:00:00+08:00",
   url: "video.mp4", poster: "thumb.jpg", duration: 28.2, size: 3674154, width: 1080, height: 1920,
+  cuts: [2.9, 2.9, 3.1, 4.4, 4.2, 3.5, 3.6, 3.6],
   concept: { angle: "A small daily annoyance with a one-second fix", audience: "Orang yang selalu simpan lauk lebih di rumah", storyline: "A lost lid, clingy plastic wrap, then a stretchy lid that fits everything." },
   script: { hooks: ["Lauk lebih, penutup bekas hilang?", "Berapa banyak bekas kat dapur dah tak ada penutup?", "Separuh tembikai pun boleh tutup"], hook: 0, scenes: [["hook", "Lauk lebih, penutup bekas hilang?"], ["problem", "Plastik pembalut pula asyik melekat"], ["product", "Cuba penutup silikon ni"], ["use", "Tarik. Sarungkan. Siap!"], ["point", "Mangkuk, periuk, separuh tembikai"], ["point", "Basuh. Kering. Guna lagi."], ["check", "Ukur mulut bekas dulu, baru pilih saiz"], ["cta", "Tengok saiz dan harga di beg kuning"]].map(([r, text]) => ({ role: r, text })), captions: ["Penutup bekas hilang lagi? Tarik, sarungkan, siap.", "Ukur mulut bekas dulu sebelum pilih saiz ya."], ctas: ["Tengok saiz dan harga di beg kuning"], hashtags: ["dapur", "tipsdapur", "barangdapur", "racuntiktok", "tiktokshopmalaysia"] },
 };
