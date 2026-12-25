@@ -17,20 +17,22 @@ beforeAll(async () => {
 });
 afterAll(async () => { await database?.drop(); await ai?.close(); });
 
-it("blocks production and names what is missing until a voice is available, then resumes by itself", async () => {
+it("blocks planning and names what is missing until something can write, then resumes by itself", async () => {
   const { startWeeklyCycle, monitor } = await import("@/lib/team/operations"), db = lib.db();
+  await db`insert into provider_settings (id, enabled) values ('openai_compatible', false)`;
   await startWeeklyCycle(week, "test");
   expect(await startWeeklyCycle(week, "test")).toBeNull(); // the same cycle cannot be queued twice
   expect((await drain()).at(-1)).toEqual({ type: "plan_production", outcome: "blocked" });
   const [t] = await db<{ error: string }[]>`select error from ai_tasks where status = 'blocked'`;
-  expect(t!.error).toContain("AZURE_SPEECH_KEY");
+  expect(t!.error).toContain("ANTHROPIC_API_KEY");
   expect((await db`select 1 from videos`).length).toBe(0);
   expect((await db`select 1 from notifications where level = 'critical'`).length).toBe(1);
-  await db`insert into provider_settings (id, enabled) values ('espeak', true)`;
+  await db`delete from provider_settings`;
   expect(await monitor({ id: crypto.randomUUID() } as never)).toMatchObject({ resumed: 1 });
 });
 
 it("screens, scores and analyses products", async () => {
+  await (await import("@/lib/team/research")).analyseShortlist({ id: null } as never);
   const rows = await lib.db()<{ name: string; stage: string; analysis: unknown }[]>`select name, stage, analysis from products order by name`;
   expect(rows.map((r) => [r.name.split(" ")[0], r.stage])).toEqual([["Kasut", "rejected"], ["Lampu", "researched"], ["Mini", "recommended"], ["Rak", "recommended"]]);
   expect(rows[2]!.analysis).toMatchObject({ confidence: "medium" });

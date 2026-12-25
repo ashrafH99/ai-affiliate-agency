@@ -8,7 +8,7 @@ import { env } from "../env";
 import { MissingIntegrationError, PermanentError } from "../errors";
 import { FORMAT_LABEL, HOOK_LABEL, label } from "../labels";
 import { groupStats, MIN_SAMPLE, type VideoResult } from "../performance";
-import { productionBlockers, readyProviders, RESEARCH_MISSING } from "../providers";
+import { canWrite, productionBlockers, readyProviders, RESEARCH_MISSING, TEXT_MISSING } from "../providers";
 import { enqueue, WaitError, type OnStopped, type Task } from "../queue";
 import { getSettings } from "../settings";
 import { removeFiles } from "../storage";
@@ -70,8 +70,7 @@ export async function openSlots(week: string): Promise<Slot[]> {
 /** Shares the open slots between products, best first. Slots for one product are spread across the week. */
 export async function planProduction(t: Task) {
   const { week, productId } = t.payload as { week: string; productId?: string };
-  const blockers = await productionBlockers();
-  if (blockers.length) throw new MissingIntegrationError(blockers.join("; and "));
+  if (!canWrite(await readyProviders())) throw new MissingIntegrationError(TEXT_MISSING);
   const inFlight = new Set((await db()<{ slots: Slot[] }[]>`select payload->'slots' as slots from ai_tasks where type = 'develop_concepts' and status in ('queued', 'running', 'blocked') and payload->>'week' = ${week}`).flatMap((r) => r.slots.map((x) => x.no)));
   let slots = (await openSlots(week)).filter((x) => !inFlight.has(x.no));
   if (!slots.length) return { assigned: 0, reason: "The week is already full" };
@@ -110,7 +109,7 @@ export async function monitor(t: Task) {
   const blocked = await db()<Task[]>`select * from ai_tasks where status = 'blocked' order by created_at limit 100`;
   for (const b of blocked) {
     const budget = b.error?.includes("monthly limit");
-    if (budget ? spend.remaining < spend.limit * 0.05 : b.type.startsWith("research") ? !ready.has("claude") : b.type === "run_meeting" ? !canTalk : blockers.length > 0) continue;
+    if (budget ? spend.remaining < spend.limit * 0.05 : b.type.startsWith("research") ? !ready.has("claude") : b.type === "run_meeting" ? !canTalk : b.type === "produce_video" ? blockers.length > 0 : !canWrite(ready)) continue;
     // Budget stops are retried hourly, because a smaller call may still fit.
     const [r] = await db()`update ai_tasks set status = 'queued', attempts = 0, error = null, run_after = now() where id = ${b.id} and (${!budget} or updated_at < now() - interval '1 hour') returning id`;
     if (!r) continue;

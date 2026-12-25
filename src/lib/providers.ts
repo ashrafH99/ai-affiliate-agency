@@ -141,10 +141,14 @@ export const TEXT_MISSING = "AI text provider. Add ANTHROPIC_API_KEY for Claude,
 export const VOICE_MISSING = "voice provider. Add AZURE_SPEECH_KEY and AZURE_SPEECH_REGION, or GOOGLE_TTS_API_KEY, or enable the robotic eSpeak voice on the Providers page";
 export const RESEARCH_MISSING = "web research. Add ANTHROPIC_API_KEY for Claude, set PRODUCT_FEED_URL, or import a CSV on the Research page";
 
+const WRITERS = ["claude", "openai_compatible", "basic_writer"];
+/** Planning, concepts and scripts need only a writer, so the team can work before a voice is connected. */
+export const canWrite = (ready: Set<string>) => WRITERS.some((x) => ready.has(x));
+
 /** Everything standing between the company and a finished video. Empty means production can run. */
 export async function productionBlockers(): Promise<string[]> {
   const r = await readyProviders(), out: string[] = [];
-  if (!["claude", "openai_compatible", "basic_writer"].some((x) => r.has(x))) out.push(TEXT_MISSING);
+  if (!canWrite(r)) out.push(TEXT_MISSING);
   if (!["azure_tts", "google_tts", "espeak"].some((x) => r.has(x))) out.push(VOICE_MISSING);
   if (!r.has("ffmpeg")) out.push("video renderer. Enable FFmpeg on the Providers page");
   return out;

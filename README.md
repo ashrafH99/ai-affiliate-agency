@@ -36,7 +36,7 @@ You need Docker and Node.js 22.
    npm run owner:create
    ```
 4. In Supabase, open Authentication and turn off new sign-ups. The dashboard only admits the owner either way.
-5. Check every connection:
+5. Check every connection. FFmpeg shows as failed here unless it is installed on this computer; the Docker worker has its own:
    ```bash
    npm run doctor
    ```
@@ -84,6 +84,8 @@ These checks reduce mistakes, but you are the final reviewer. Watch each video b
 - `src/lib/video`: voice, visuals, music, subtitles and rendering with FFmpeg.
 - `src/lib/providers.ts`: every external service, its cost and its connection test. Add a new one here.
 - `supabase/migrations`: the database.
+
+The team can research, hold meetings and write scripts with only the AI key. Finished scripts wait until a voice is connected, then go to video production.
 
 A blocked task names the missing integration and resumes on its own within about ten minutes of it being added.
 

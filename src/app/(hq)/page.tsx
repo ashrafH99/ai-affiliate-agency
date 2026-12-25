@@ -50,7 +50,7 @@ export default async function Dashboard() {
       {blockers.length > 0 && (
         <div role="alert" className="mb-6 flex gap-3 rounded-xl border border-line bg-panel p-4">
           <AlertTriangle className="mt-0.5 shrink-0 text-warn" size={20} aria-hidden />
-          <div className="text-sm"><p className="font-semibold">The team cannot produce videos yet</p><ul className="mt-1 list-disc space-y-1 pl-5 text-soft">{blockers.map((b) => <li key={b}>Missing {b}.</li>)}</ul><p className="mt-2"><More href="/providers">Open Providers</More></p></div>
+          <div className="text-sm"><p className="font-semibold">The team cannot finish videos yet</p><ul className="mt-1 list-disc space-y-1 pl-5 text-soft">{blockers.map((b) => <li key={b}>Missing {b}.</li>)}</ul><p className="mt-2"><More href="/providers">Open Providers</More></p></div>
         </div>
       )}
 

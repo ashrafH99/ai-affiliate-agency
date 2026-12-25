@@ -17,7 +17,7 @@ export default async function Providers() {
   return (
     <>
       <PageHead title="Providers" sub={`Paid calls stop at your limit of ${rm(spend.limit)} a month. ${rm(spend.spent)} is used so far.`} />
-      <p className="mb-6 rounded-xl border border-line bg-panel p-4 text-sm">{blockers.length ? <><span className="font-semibold text-warn">Videos cannot be produced yet.</span> Missing {blockers.join("; and ")}.</> : <span className="font-semibold text-good">Everything needed to produce videos is connected.</span>} Keys are never shown or stored here. Add them as environment variables on the server, then restart the app and the worker.</p>
+      <p className="mb-6 rounded-xl border border-line bg-panel p-4 text-sm">{blockers.length ? <><span className="font-semibold text-warn">Videos cannot be finished yet.</span> Missing {blockers.join("; and ")}.</> : <span className="font-semibold text-good">Everything needed to produce videos is connected.</span>} Keys are never shown or stored here. Add them as environment variables on the server, then restart the app and the worker.</p>
       <div className="space-y-6">{KINDS.map(([kinds, title, note]) => <Card key={title} title={title} aside={<span className="text-sm text-soft">{note}</span>}>
         <ul className="divide-y divide-line">{states.filter((x) => kinds.includes(x.provider.kind)).map((x) => { const p = x.provider, cost = used.find((u) => u.provider === p.id)?.myr; return (
           <li key={p.id} className="flex flex-wrap items-start justify-between gap-4 py-4 first:pt-0 last:pb-0"><div className="min-w-0 grow basis-80 text-sm">
