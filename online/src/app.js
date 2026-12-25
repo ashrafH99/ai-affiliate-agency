@@ -147,7 +147,12 @@ function render(force) {
   if (moved) { scrollTo(0, 0); $$("header details").forEach((d) => (d.open = false)); }
   if (chatId()) { chatting.markRead(chatId()); nav(); bottom(); } if ($("#checks")) checks();
 }
-const bottom = () => { const f = $("#feed"); if (f) f.scrollTop = f.scrollHeight; };
+let low = true;
+const bottom = () => { const f = $("#feed"); if (f) f.scrollTop = f.scrollHeight; low = true; };
+/* A picture gets its height only once it loads, so a chat that was at the end stays at the end. */
+document.addEventListener("scroll", (e) => { const f = e.target; if (f.id === "feed") low = f.scrollHeight - f.scrollTop - f.clientHeight < 160; }, true);
+document.addEventListener("load", (e) => { if (low && e.target.tagName === "IMG" && e.target.closest("#feed")) bottom(); }, true);
+chatting.onDraft((id) => { const box = $("#draft"); if (box && chatId() === id) { const f = $("#feed"), low = f.scrollHeight - f.scrollTop - f.clientHeight < 160; box.innerHTML = String(chatting.draftView(id)); if (low) bottom(); } });
 chatting.onChat((id) => { nav(); const open = chatId(); const l = $("#chat-list"); if (l) l.innerHTML = String(chatting.chatList(open)); if (open !== id) return; const f = $("#feed"), near = f.scrollHeight - f.scrollTop - f.clientHeight < 160; f.innerHTML = String(chatting.feed(id)); chatting.markRead(id); if (near || data.chats.get(id)?.messages.at(-1)?.a === "ceo") bottom(); });
 work.onChange((small) => { if (small && $("#job-step")) { $("#job-step").textContent = `${work.job.step} (${Math.round(work.job.progress * 100)}%)`; $("#job-bar").style.width = `${work.job.progress * 100}%`; } else render(); });
 async function checks() {
@@ -179,14 +184,22 @@ const act = {
     return d.kind === "week" ? work.start("Weekly run", (s) => work.runWeek(s)) : work.start("Product research", (s) => work.research(d.detail, s));
   },
   async group(d, f) { const people = f.getAll("people"); if (people.length < 2) return say("Choose at least two people."); const id = await chatting.saveGroup(d.id, str(f.get("name"), 60), people); clear(); go(`#chat-${id}`); },
-  async "group-del"(d, f, el) { if (el.dataset.sure !== "1") { el.dataset.sure = "1"; el.textContent = "Press again to delete it and its messages"; return; } await drop("chats", d.id); go("#room"); say("Group deleted."); },
+  async "group-del"(d, f, el) { if (el.dataset.sure !== "1") { el.dataset.sure = "1"; el.textContent = "Press again to delete it and its messages"; return; } await chatting.forgetPictures(d.id); await drop("chats", d.id); go("#room"); say("Group deleted."); },
   "find-link": async (d) => { const p = data.products.get(d.id); let n = 0; const done = await work.start("Finding the TikTok page", async (s) => { n = await work.findLinks([p], s); }); if (done) say(n ? "Found it." : "No TikTok Shop Malaysia page turned up. Try Search on TikTok."); render(true); return done; },
   analyse: (d) => { const p = data.products.get(d.id); return work.start("Product analysis", (s) => work.analyse([p], s, true)); },
   async conclude(d, f, el) { el.disabled = true; el.textContent = "Saving…"; try { await chatting.conclude(d.id); go("#decisions"); } finally { if (el.isConnected) { el.disabled = false; el.textContent = "Decisions"; } } },
   async done(d, f, el) { const x = data.decisions.get(d.id); x.actions[Number(d.i)].done = el.checked; await put("decisions", x); render(true); },
   async "decision-del"(d, f, el) { if (el.dataset.sure !== "1") { el.dataset.sure = "1"; el.textContent = "Press again to delete"; return; } await drop("decisions", d.id); render(true); },
   "chat-retry": (d) => chatting.reply(d.id),
-  "chat-send": (d, f, el) => { const t = str(f.get("text"), 4000); if (!t) return; el.reset(); delete drafts[`${location.hash}|msg-${d.id}`]; $("textarea", el).focus(); return chatting.send(d.id, t); },
+  "chat-send": (d, f, el) => { const t = str(f.get("text"), 4000); if (chatting.preparing(d.id)) return say("One moment, the picture is still opening."); if (!t && !chatting.hasPictures(d.id)) return; el.reset(); $("textarea", el).style.height = ""; delete drafts[`${location.hash}|msg-${d.id}`]; $("textarea", el).focus(); return chatting.send(d.id, t); },
+  attach: (d, f, el) => { const files = [...el.files]; el.value = ""; return chatting.attach(d.id, files); },
+  detach: (d) => chatting.detach(d.id, d.key),
+  quote: (d) => { chatting.quote(chatId(), d.id); $("#feed").querySelectorAll(".sel").forEach((x) => x.classList.remove("sel")); $(".wt textarea").focus(); },
+  unquote: (d) => { chatting.quote(d.id, null); $(".wt textarea").focus(); },
+  jump: (d) => { const m = document.getElementById(`m-${d.id}`); if (!m) return; m.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); m.classList.remove("hit"); void m.offsetWidth; m.classList.add("hit"); setTimeout(() => m.classList.remove("hit"), 2000); },
+  resend: (d) => chatting.deliver(chatId(), d.id), unsend: (d) => chatting.discard(chatId(), d.id),
+  look: (d) => { const box = $("#look"); $("img", box).src = d.src; $("img", box).alt = d.name; $("p", box).textContent = d.name; box.showModal(); },
+  "look-close": () => $("#look").close(),
   copy: (d) => navigator.clipboard.writeText(d.text).then(() => say("Copied."), () => say("Copying is blocked here. Select the text instead.")),
   async "add-product"(d, f, el) {
     const url = str(f.get("url"), 500), { product } = await work.addProduct({ name: str(f.get("name"), 80), price_myr: num(str(f.get("price")), 0.1, 1e5), commission_rate: num(str(f.get("rate")), 0, 100), url, origin: "manual", facts: str(f.get("facts"), 3000).split("\n").map((t) => t.trim()).filter((t) => t.length > 2).map((text) => ({ text, source: "Entered by you" })), sources: /^https?:/.test(url) ? [{ url, title: "" }] : [] });
@@ -228,12 +241,20 @@ const act = {
 const clear = () => { for (const k of Object.keys(drafts)) if (k.startsWith(`${location.hash}|`)) delete drafts[k]; };
 async function run(name, el, form) { try { const r = act[name]?.(el.dataset, form, el); if (name !== "stop" && r === undefined) return; if ((await r) === false && ["research", "week", "continue", "make", "learn", "finish-one"].includes(name)) scrollTo({ top: 0, behavior: "smooth" }); } catch (e) { say(explain(e)); } }
 document.addEventListener("click", (e) => { const b = e.target.closest("button[data-act]"); if (b) run(b.dataset.act, b); });
+/* In a chat: tap a message for Reply, paste or drop pictures, Escape cancels a reply. */
+document.addEventListener("click", (e) => { const b = e.target.closest("#feed .bb"); if (!b || e.target.closest("a,button") || String(getSelection())) return; const li = b.parentElement, on = li.classList.contains("sel"); $$("#feed .sel").forEach((x) => x.classList.remove("sel")); li.classList.toggle("sel", !on); });
+document.addEventListener("paste", (e) => { const id = chatId(), fs = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith("image/")); if (id && fs.length && e.target.closest?.(".wt")) { e.preventDefault(); chatting.attach(id, fs); } });
+document.addEventListener("dragover", (e) => { if (e.target.closest?.(".wt")) e.preventDefault(); });
+document.addEventListener("drop", (e) => { const id = chatId(); if (id && e.target.closest?.(".wt") && e.dataTransfer.files.length) { e.preventDefault(); chatting.attach(id, [...e.dataTransfer.files]); } });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && chatId() && !$("#look").open && e.target.closest?.(".wt")) chatting.quote(chatId(), null); });
+document.addEventListener("error", (e) => { const i = e.target; if (i.tagName === "IMG" && i.closest("#feed .pic")) i.closest(".pic").outerHTML = '<p class="src">This picture is no longer stored.</p>'; }, true);
+$("#look").addEventListener("click", (e) => { if (e.target.tagName !== "IMG") $("#look").close(); });
 document.addEventListener("change", (e) => { const t = e.target; if (t.matches("input[data-act]")) run(t.dataset.act, t); });
 document.addEventListener("submit", (e) => { e.preventDefault(); const f = e.target; run(f.dataset.act, f, new FormData(f)); });
 document.addEventListener("input", (e) => { const t = e.target; if (t.id && t.type !== "file" && t.type !== "checkbox" && $("#main").contains(t)) drafts[`${location.hash}|${t.id}`] = t.value; if (t.name === "text") { t.style.height = "auto"; t.style.height = `${Math.min(t.scrollHeight, 140)}px`; } });
 document.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.target.name === "text" && matchMedia("(pointer:fine)").matches) { e.preventDefault(); e.target.form.requestSubmit(); } });
 document.addEventListener("focusout", () => setTimeout(() => stale && render(), 150)); document.addEventListener("pause", () => stale && setTimeout(render, 300), true);
-addEventListener("hashchange", () => render(true)); addEventListener("beforeunload", (e) => { if (work.job.busy) e.preventDefault(); });
+addEventListener("hashchange", () => render(true)); addEventListener("beforeunload", (e) => { if (work.job.busy || chatting.waiting()) e.preventDefault(); });
 const hot = window.claude?.hot; hot?.snapshot?.(() => drafts);
 render(); if (hot?.ready) hot.ready((d) => { if (d && typeof d === "object") Object.assign(drafts, d); });
 load().then(() => { render(true); if (data.offline) say("Saved work could not be loaded, so changes here will not be kept."); });

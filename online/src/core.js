@@ -86,7 +86,7 @@ export async function load() {
     for (const v of videos) if (v.id && v.id !== "lids" && v.title) data.videos.set(v.id, v);
     if (lids.exists) data.videos.set("lids", { ...FIRST_VIDEO, ...lids.data() });
     for (const p of products) if (p.id && p.name) data.products.set(p.id, p);
-    for (const c of chats) if (c.id && Array.isArray(c.messages)) data.chats.set(c.id, { ...c, messages: c.messages.map((m) => ({ ...m })) });
+    for (const c of chats) if (c.id && Array.isArray(c.messages)) data.chats.set(c.id, { ...c, messages: c.messages.map((m, i) => ({ ...m, id: m.id ?? `old-${m.at ?? 0}-${i}` })) });
     for (const m of meetings) if (m.id && Array.isArray(m.messages)) data.meetings.set(m.id, m);
     for (const d of decisions) if (d.id && Array.isArray(d.actions)) data.decisions.set(d.id, { ...d, actions: d.actions.map((a) => ({ ...a })) });
     data.activity = activity.docs.map((x) => x.data()); data.ready = true;
