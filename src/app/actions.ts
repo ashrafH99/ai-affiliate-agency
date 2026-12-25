@@ -115,6 +115,9 @@ export async function produceProduct(_: ActionState, f: FormData) {
   return act(async () => {
     const id = uuid.parse(f.get("id"));
     const s = await getSettings(), now = new Date();
+    const [p] = await db()<{ stage: string; facts: number }[]>`select stage, jsonb_array_length(verified_facts) as facts from products where id = ${id}`;
+    if (!p || p.stage === "rejected") throw new PermanentError("This product was rejected, so no videos can be made for it.");
+    if (p.facts < 2) throw new PermanentError("Add at least 2 checked facts first. Scripts may only claim what is recorded.");
     await enqueue({ employee: "operations", type: "plan_production", title: "Assign videos for your chosen product", payload: { week: nextWeekStart(now, s.timezone), productId: id }, priority: 2 });
     return "The team will make up to 3 videos for this product in next week's open slots.";
   });
@@ -249,7 +252,10 @@ export async function retryMeeting(_: ActionState, f: FormData) {
   return act(async () => {
     const id = uuid.parse(f.get("id"));
     const [m] = await db()`update meetings set status = 'queued', error = null where id = ${id} and status in ('failed', 'blocked') and kind <> 'concepts' returning id`;
-    if (m) await enqueue({ employee: "operations", type: "run_meeting", title: "Answer the CEO again", payload: { meetingId: id }, priority: 1, maxAttempts: 2 });
+    if (m) {
+      await db()`update ai_tasks set status = 'cancelled' where type = 'run_meeting' and payload->>'meetingId' = ${id} and status in ('failed', 'blocked')`;
+      await enqueue({ employee: "operations", type: "run_meeting", title: "Answer the CEO again", payload: { meetingId: id }, priority: 1, maxAttempts: 2 });
+    }
     return "";
   });
 }
@@ -297,7 +303,8 @@ export async function setAutonomy(_: ActionState, f: FormData) {
 }
 export async function retryTask(_: ActionState, f: FormData) {
   return act(async () => {
-    const [t] = await db()<{ type: string; payload: { videoId?: string } }[]>`update ai_tasks set status = 'queued', attempts = 0, error = null, run_after = now() where id = ${uuid.parse(f.get("id"))} and status in ('failed', 'blocked') returning type, payload`;
+    const [t] = await db()<{ type: string; payload: { videoId?: string; meetingId?: string } }[]>`update ai_tasks set status = 'queued', attempts = 0, error = null, run_after = now() where id = ${uuid.parse(f.get("id"))} and status in ('failed', 'blocked') returning type, payload`;
+    if (t?.payload.meetingId) await db()`update meetings set status = 'queued', error = null where id = ${t.payload.meetingId}`;
     if (t?.payload.videoId) await db()`update videos set production_status = ${t.type === "write_script" ? "scripting" : "scripted"}, production_error = null where id = ${t.payload.videoId} and production_status in ('failed', 'blocked')`;
     return "Queued again.";
   });

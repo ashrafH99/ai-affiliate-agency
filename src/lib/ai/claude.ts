@@ -32,9 +32,13 @@ function priceOf(model: string): [number, number] {
   return p;
 }
 
+/** If a safety classifier declines, the API retries once on a suitable model. Haiku has no such fallback. */
+const fallback = (model: string) => (model.includes("haiku") ? {} : { betas: ["server-side-fallback-2026-07-01" as const], fallbacks: "default" as const });
+
 type Usage = Anthropic.Beta.Messages.BetaUsage;
 export function usageCost(model: string, u: Usage): number {
-  const [i, o] = priceOf(model);
+  const long = model === "claude-haiku-5-5" && u.input_tokens + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) > 100_000 ? 5 : 1; // its long-prompt price
+  const [i, o] = priceOf(model).map((p) => p * long) as [number, number];
   const tokens = u.input_tokens * i + (u.cache_creation_input_tokens ?? 0) * i * 1.25 + (u.cache_read_input_tokens ?? 0) * i * 0.1 + u.output_tokens * o;
   return tokens / 1e6 + (u.server_tool_use?.web_search_requests ?? 0) * WEB_SEARCH_USD;
 }
@@ -58,8 +62,7 @@ export async function claudeGenerate<T extends z.ZodType>(req: GenerateRequest<T
       model, max_tokens: MAX_OUTPUT, system: req.system,
       messages: [{ role: "user", content: req.prompt }],
       output_config: { effort: req.effort ?? "medium", format: betaZodOutputFormat(req.schema) },
-      // If a safety classifier declines, the API retries once on a suitable fallback model.
-      betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
+      ...fallback(model),
     }).catch((err: unknown) => {
       if (err instanceof Anthropic.APIError) classify(err);
       // The reply arrived but did not parse, so it was billed.
@@ -96,7 +99,7 @@ export async function claudeWebResearch(req: { system: string; prompt: string; m
           type: "web_search_20260318", name: "web_search", max_uses: req.maxSearches,
           user_location: { type: "approximate", country: "MY", timezone: "Asia/Kuala_Lumpur" },
         }, { type: "web_fetch_20260318", name: "web_fetch", max_uses: req.maxSearches, max_content_tokens: 8000 }],
-        betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
+        ...fallback(model),
       }).finalMessage().catch((err: unknown) => {
         const billed = actualUsd > 0;
         try { classify(err); } catch (e) { throw billed ? Object.assign(e as Error, { possiblyBilled: true }) : e; }

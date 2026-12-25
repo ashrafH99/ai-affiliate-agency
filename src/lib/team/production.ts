@@ -75,6 +75,10 @@ export async function produceVideo(t: Task) {
     const file = await inspectVideo(out.video);
     if (file.problems.length) throw new Error(`The finished file failed its quality check: ${file.problems.join("; ")}`);
 
+    // The Content Manager refuses a file that is already in the Video Bank.
+    const [same] = await db()`select title from videos where content_sha256 = ${file.sha256} and id <> ${videoId}`;
+    if (same) throw new PermanentError(`This file is identical to "${same.title}", which is already in the Video Bank.`);
+
     const base = `videos/${v.week_start}/${videoId}`;
     await ensureBucket();
     keys.push(`${base}.mp4`, `${base}.jpg`);
@@ -91,6 +95,8 @@ export async function produceVideo(t: Task) {
     if (!saved) throw new PermanentError("The video was cancelled while it was being made.");
     keys.length = 0;
     await logActivity("producer", "success", `Rendered "${v.title}" (${file.duration.toFixed(0)}s, ${(file.sizeBytes / 1e6).toFixed(1)} MB)`, t.id);
+    await logActivity("content", "success", `Checked and filed "${v.title}" in the Video Bank for your approval`, t.id);
+    await db()`update ai_employees set last_active_at = now() where id = 'content'`;
     const s = await getSettings();
     await notifyOwner({ level: "info", title: "New videos are ready for your review", link: "/bank?status=pending", dedupeKey: `review:${localDate(new Date(), s.timezone)}` });
     return { score, seconds: file.duration };

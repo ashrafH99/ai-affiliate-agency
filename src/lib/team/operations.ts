@@ -106,14 +106,16 @@ export const onTaskStopped: OnStopped = async (t, status, error) => {
 export async function monitor(t: Task) {
   const s = await getSettings(), blockers = await productionBlockers(), spend = await monthlyApiSpend();
   let resumed = 0;
-  const blocked = await db()<Task[]>`select * from ai_tasks where status = 'blocked' and type <> 'run_meeting' order by created_at limit 100`;
+  const ready = await readyProviders(), canTalk = Boolean(await aiEngine());
+  const blocked = await db()<Task[]>`select * from ai_tasks where status = 'blocked' order by created_at limit 100`;
   for (const b of blocked) {
     const budget = b.error?.includes("monthly limit");
-    if (budget ? spend.remaining < spend.limit * 0.05 : b.type.startsWith("research") ? !(await readyProviders()).has("claude") : blockers.length > 0) continue;
+    if (budget ? spend.remaining < spend.limit * 0.05 : b.type.startsWith("research") ? !ready.has("claude") : b.type === "run_meeting" ? !canTalk : blockers.length > 0) continue;
     // Budget stops are retried hourly, because a smaller call may still fit.
     const [r] = await db()`update ai_tasks set status = 'queued', attempts = 0, error = null, run_after = now() where id = ${b.id} and (${!budget} or updated_at < now() - interval '1 hour') returning id`;
     if (!r) continue;
     resumed++;
+    if (b.type === "run_meeting") await db()`update meetings set status = 'queued', error = null where id = ${String(b.payload.meetingId)} and status = 'blocked'`;
     if (b.payload.videoId) await db()`update videos set production_status = ${b.type === "write_script" ? "scripting" : "scripted"}, production_error = null where id = ${String(b.payload.videoId)} and production_status = 'blocked'`;
   }
   let replaced = 0;

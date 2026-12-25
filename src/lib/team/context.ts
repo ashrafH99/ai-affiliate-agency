@@ -33,7 +33,7 @@ export async function loadProducts(where: { ids?: string[]; stages?: string[]; l
       from product_research where product_id = p.id and captured_at > now() - interval '45 days') r on true
     left join lateral (select total from product_scores where product_id = p.id order by created_at desc limit 1) s on true
     where ${where.ids ? db()`p.id = any(${where.ids}::uuid[])` : db()`true`} and ${where.stages ? db()`p.stage = any(${where.stages}::text[])` : db()`true`}
-    order by (p.ceo_decision = 'picked') desc nulls last, s.total desc nulls last, p.name limit ${where.limit ?? 500}`;
+    order by (p.stage = 'rejected'), (p.ceo_decision = 'picked') desc nulls last, s.total desc nulls last, p.name limit ${where.limit ?? 500}`;
 }
 
 export function describeProduct(p: ProductRow): string {

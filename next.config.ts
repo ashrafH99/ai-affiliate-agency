@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 const config: NextConfig = {
-  output: "standalone",
+  output: process.env.BUILD_STANDALONE ? "standalone" : undefined, // set by the Dockerfile
   serverExternalPackages: ["sharp", "postgres"],
   poweredByHeader: false,
   experimental: { serverActions: { bodySizeLimit: "60mb" }, proxyClientMaxBodySize: "60mb" },

@@ -1,0 +1,44 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-bg: var(--bg); --color-panel: var(--panel); --color-sunken: var(--sunken); --color-line: var(--line);
+  --color-ink: var(--ink); --color-soft: var(--soft); --color-faint: var(--faint);
+  --color-brand: var(--brand); --color-on-brand: var(--on-brand); --color-tint: var(--tint); --color-rail: var(--rail);
+  --color-good: var(--good); --color-warn: var(--warn); --color-bad: var(--bad); --color-info: var(--info); --color-series: var(--series);
+  --font-sans: var(--font-body); --font-display: var(--font-head);
+}
+:root {
+  color-scheme: light dark;
+  --bg: #eef2ef; --panel: #ffffff; --sunken: #f5f8f6; --line: #d8e0db; --ink: #11231d; --soft: #475a52; --faint: #63756d;
+  --brand: #0a6b4e; --on-brand: #ffffff; --tint: #dcefe6; --rail: #0d2a21;
+  --good: #0b7a2b; --warn: #8a5a00; --bad: #b3261e; --info: #1c5fb0; --series: #257de0;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0c1512; --panel: #14211c; --sunken: #0f1a16; --line: #283b33; --ink: #e8f0ec; --soft: #aebfb7; --faint: #8b9e95;
+    --brand: #4cc79a; --on-brand: #06231a; --tint: #173a2d; --rail: #08110e;
+    --good: #5fd083; --warn: #f0b849; --bad: #ff8d84; --info: #83b6f5; --series: #338ced;
+  }
+}
+@layer base {
+  body { background: var(--bg); color: var(--ink); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
+  h1, h2, h3 { font-family: var(--font-display); letter-spacing: -0.015em; text-wrap: balance; }
+  button, summary, select { cursor: pointer; }
+  button:disabled { cursor: progress; }
+  :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 6px; }
+}
+@layer components {
+  .btn, .btn-main, .btn-line, .btn-bad { @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold transition-colors disabled:opacity-50; }
+  .btn-main { @apply bg-brand text-on-brand hover:brightness-110; }
+  .btn-line { @apply border border-line bg-panel text-ink hover:bg-sunken; }
+  .btn-bad { @apply border border-line bg-panel text-bad hover:bg-sunken; }
+  .field { @apply min-h-10 w-full rounded-lg border border-line bg-panel px-3 py-2 text-sm text-ink placeholder:text-faint; }
+  .label { @apply mb-1 block text-sm font-medium text-ink; }
+  .hint { @apply mt-1 text-xs text-soft; }
+  .num { font-variant-numeric: tabular-nums; }
+  .table-x { @apply w-full text-left text-sm; }
+  .table-x th { @apply whitespace-nowrap border-b border-line px-3 py-2 text-xs font-medium text-soft; }
+  .table-x td { @apply border-b border-line px-3 py-2.5 align-top; }
+  .table-x tr:last-child td { @apply border-b-0; }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

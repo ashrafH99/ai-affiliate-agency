@@ -24,8 +24,9 @@ export async function fetchPublic(raw: string, maxBytes: number): Promise<{ body
   for (let hop = 0; hop < 5; hop++) {
     if (url.protocol !== "https:") throw new Error("Only https addresses can be downloaded.");
     // Behind an outbound proxy, DNS is the proxy's job and local lookups may fail; literal addresses are still refused.
-    const ips = isIP(url.hostname) ? [url.hostname] : (await lookup(url.hostname, { all: true }).catch(() => [])).map((r) => r.address);
-    if (url.hostname === "localhost" || ips.some(isPrivate)) throw new Error("That address is not public.");
+    const host = url.hostname.replace(/^\[|\]$/g, ""); // IPv6 literals arrive in brackets
+    const ips = isIP(host) ? [host] : (await lookup(host, { all: true }).catch(() => [])).map((r) => r.address);
+    if (host === "localhost" || ips.some(isPrivate)) throw new Error("That address is not public.");
     const res = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(60_000) });
     if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
       url = new URL(res.headers.get("location")!, url);
