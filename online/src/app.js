@@ -105,9 +105,9 @@ const perf = (v) => { const r = v.results ?? {}; return { id: v.id, title: v.tit
 /* Showing pages. A refresh never interrupts typing or a playing video. */
 const drafts = {}; let shown = "", stale = false;
 const route = () => { const [name, ...rest] = location.hash.slice(1).split("-"); return [name || "dashboard", rest.join("-")]; };
-const chatId = () => { const [n, a] = route(); return n === "room" ? "group" : n === "chat" ? (a === "group" || TEAM[a] ? a : "group") : null; };
+const chatId = () => { const [n, a] = route(); return n === "room" ? "group" : n === "chat" ? (a === "group" || TEAM[a] || data.chats.has(a) ? a : "group") : null; };
 const nav = () => {
-  const [n] = route(), top = { product: "research", video: "bank", chat: "room", meeting: "room" }[n] ?? n, wait = finished().filter((v) => v.status === "pending").length, un = [...data.chats.values()].reduce((a, c) => a + (c.id === chatId() ? 0 : chatting.unread(c)), 0);
+  const [n] = route(), top = { product: "research", video: "bank", chat: "room", meeting: "room", group: "room" }[n] ?? n, wait = finished().filter((v) => v.status === "pending").length, un = [...data.chats.values()].reduce((a, c) => a + (c.id === chatId() ? 0 : chatting.unread(c)), 0);
   $$("[data-nav]").forEach((a) => { a.dataset.nav === top ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"); const b = $("i", a), c = a.dataset.nav === "bank" ? wait : a.dataset.nav === "room" ? un : 0; b.textContent = c || ""; b.hidden = !c; });
 };
 const busyWith = () => { const a = document.activeElement; return (a && $("#main").contains(a) && a.matches("input,textarea,select")) || $$("#main video").some((v) => !v.paused && !v.ended); };
@@ -115,7 +115,7 @@ function render(force) {
   const [name, arg] = route(), moved = shown !== location.hash; $("#job").innerHTML = String(progress()); nav();
   if (!data.ready) return void ($("#main").innerHTML = '<p class="text-soft">Loading your dashboard…</p>');
   if (!moved && !force && (busyWith() || (chatId() && $("#feed")))) { stale = !chatId(); return; }
-  const main = $("#main"), page = name === "room" ? chatting.chatPage("") : name === "chat" ? chatting.chatPage(chatId()) : name === "meeting" ? (data.meetings.has(arg) ? chatting.meetingPage(data.meetings.get(arg)) : missing("meeting")) : Object.hasOwn(pages, name) ? pages[name](arg || undefined) : pages.dashboard();
+  const main = $("#main"), page = name === "room" ? chatting.chatPage("") : name === "chat" ? chatting.chatPage(chatId()) : name === "group" ? (arg === "new" || data.chats.has(arg) ? chatting.groupPage(arg) : missing("group")) : name === "meeting" ? (data.meetings.has(arg) ? chatting.meetingPage(data.meetings.get(arg)) : missing("meeting")) : Object.hasOwn(pages, name) ? pages[name](arg || undefined) : pages.dashboard();
   main.innerHTML = String(page); main.classList.toggle("chatting", Boolean(chatId())); stale = false; shown = location.hash;
   for (const [k, x] of Object.entries(drafts)) { const [where, id] = k.split("|"), e = where === location.hash && document.getElementById(id); if (e) e.value = x; }
   if (moved) { scrollTo(0, 0); $$("header details").forEach((d) => (d.open = false)); }
@@ -137,7 +137,13 @@ const act = {
   week: () => work.start("Weekly run", (s) => work.runWeek(s)), continue: () => work.start("Finishing videos", (s) => work.finish(work.unfinished(), s)),
   stop: () => work.job.stop?.(), dismiss: () => { work.job.error = ""; render(); },
   research: (d, f) => { const q = str(f.get("focus"), 300); return work.start("Product research", (s) => work.research(q, s)); },
-  "chat-do": (d) => (d.kind === "week" ? work.start("Weekly run", (s) => work.runWeek(s)) : work.start("Product research", (s) => work.research(d.detail, s))),
+  "chat-do": async (d) => {
+    if (d.kind === "group") { const people = d.detail.split(/[,\s]+/).filter((x) => TEAM[x]); if (people.length < 2) return go("#group-new"); return go(`#chat-${await chatting.saveGroup("", "", people)}`); }
+    if (d.kind === "video") return work.start("Making a video", (s) => work.videoAbout(d.detail, s));
+    return d.kind === "week" ? work.start("Weekly run", (s) => work.runWeek(s)) : work.start("Product research", (s) => work.research(d.detail, s));
+  },
+  async group(d, f) { const people = f.getAll("people"); if (people.length < 2) return say("Choose at least two people."); const id = await chatting.saveGroup(d.id, str(f.get("name"), 60), people); clear(); go(`#chat-${id}`); },
+  async "group-del"(d, f, el) { if (el.dataset.sure !== "1") { el.dataset.sure = "1"; el.textContent = "Press again to delete it and its messages"; return; } await drop("chats", d.id); go("#room"); say("Group deleted."); },
   "chat-retry": (d) => chatting.reply(d.id),
   "chat-send": (d, f, el) => { const t = str(f.get("text"), 4000); if (!t) return; el.reset(); delete drafts[`${location.hash}|msg-${d.id}`]; $("textarea", el).focus(); return chatting.send(d.id, t); },
   copy: (d) => navigator.clipboard.writeText(d.text).then(() => say("Copied."), () => say("Copying is blocked here. Select the text instead.")),
@@ -182,7 +188,7 @@ const clear = () => { for (const k of Object.keys(drafts)) if (k.startsWith(`${l
 async function run(name, el, form) { try { const r = act[name]?.(el.dataset, form, el); if (name !== "stop" && r === undefined) return; if ((await r) === false && ["research", "week", "continue", "make", "learn", "finish-one"].includes(name)) scrollTo({ top: 0, behavior: "smooth" }); } catch (e) { say(explain(e)); } }
 document.addEventListener("click", (e) => { const b = e.target.closest("button[data-act]"); if (b) run(b.dataset.act, b); });
 document.addEventListener("submit", (e) => { e.preventDefault(); const f = e.target; run(f.dataset.act, f, new FormData(f)); });
-document.addEventListener("input", (e) => { const t = e.target; if (t.id && t.type !== "file" && $("#main").contains(t)) drafts[`${location.hash}|${t.id}`] = t.value; if (t.name === "text") { t.style.height = "auto"; t.style.height = `${Math.min(t.scrollHeight, 140)}px`; } });
+document.addEventListener("input", (e) => { const t = e.target; if (t.id && t.type !== "file" && t.type !== "checkbox" && $("#main").contains(t)) drafts[`${location.hash}|${t.id}`] = t.value; if (t.name === "text") { t.style.height = "auto"; t.style.height = `${Math.min(t.scrollHeight, 140)}px`; } });
 document.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.target.name === "text" && matchMedia("(pointer:fine)").matches) { e.preventDefault(); e.target.form.requestSubmit(); } });
 document.addEventListener("focusout", () => setTimeout(() => stale && render(), 150)); document.addEventListener("pause", () => stale && setTimeout(render, 300), true);
 addEventListener("hashchange", () => render(true)); addEventListener("beforeunload", (e) => { if (work.job.busy) e.preventDefault(); });

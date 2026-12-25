@@ -189,6 +189,14 @@ export async function runWeek(signal) {
   good.sort((x, y) => (y.p.stage === "picked") - (x.p.stage === "picked") || used(x.p) - used(y.p) || y.a.total - x.a.total);
   await finish(await plan(n, good.slice(0, Math.min(need, 6)).map(({ p }) => p), signal), signal);
 }
+/** One video about a product named in chat. If it is not on file yet, Aina looks it up first. */
+export async function videoAbout(name, signal) {
+  const words = (t) => new Set(key(t).split(" ").filter((w) => w.length > 2)), want = words(name);
+  const match = () => [...data.products.values()].map((p) => ({ p, hit: [...words(p.name)].filter((w) => want.has(w)).length })).filter((x) => usable(x.p) && x.hit >= Math.min(2, want.size)).sort((a, b) => b.hit - a.hit)[0]?.p;
+  let p = match(); if (!p) { await research(`only this product: ${name}`, signal, 3); p = match(); }
+  if (!p) throw new Problem(`Aina could not find two usable facts about "${name}". Add the product and its facts on the Research page, then make the video from there.`);
+  await finish(await plan(1, [p], signal), signal);
+}
 export async function revise(v, request) {
   const root = v.of ?? v.id, version = 1 + Math.max(...[...data.videos.values()].filter((x) => (x.of ?? x.id) === root).map((x) => x.version));
   v.status = "revision_requested"; await put("videos", v);
