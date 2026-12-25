@@ -1,9 +1,8 @@
 import { z } from "zod";
 import { db } from "./db";
+import type { ScoreWeights } from "./labels";
 
-export const DIMENSIONS = ["demand", "momentum", "commission", "competition", "content", "pricing"] as const;
-export type Dimension = (typeof DIMENSIONS)[number];
-export type ScoreWeights = Record<Dimension, number>;
+export { DIMENSIONS, type Dimension, type ScoreWeights } from "./labels";
 
 export const SettingsUpdate = z.object({
   company_name: z.string().trim().min(1).max(80),

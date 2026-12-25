@@ -9,3 +9,4 @@ out/
 next-env.d.ts
 .work/
 .DS_Store
+online/dist/

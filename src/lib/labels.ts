@@ -18,3 +18,7 @@ export const RIGHTS_LABEL = {
   affiliate_program: "The affiliate programme allows it", licensed: "I have a licence",
 } as const;
 export const label = (map: Record<string, string>, id: string) => map[id] ?? id;
+
+export const DIMENSIONS = ["demand", "momentum", "commission", "competition", "content", "pricing"] as const;
+export type Dimension = (typeof DIMENSIONS)[number];
+export type ScoreWeights = Record<Dimension, number>;

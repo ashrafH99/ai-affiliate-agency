@@ -4,6 +4,10 @@ An AI team that researches TikTok Shop Malaysia products, debates video concepts
 
 The app never posts to TikTok and never asks for a TikTok login.
 
+## Online dashboard (no install)
+
+`online/` is a version of the dashboard that runs entirely as a claude.ai artifact. The team thinks with the viewer's own Claude plan, and videos are drawn and encoded in the browser (H.264 with music and on-screen text, no voice). It needs a current Chrome, Edge or Safari on a computer, and the page must stay open while the team works. `npm run online:build` writes the page to `online/dist`.
+
 ## Try it first, free
 
 A complete test copy that runs only on your own computer. No accounts, keys or payment. You need [Docker Desktop](https://www.docker.com/products/docker-desktop/) and about 10 GB of free disk space.

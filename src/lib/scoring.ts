@@ -1,4 +1,4 @@
-import { DIMENSIONS, type Dimension, type ScoreWeights } from "./settings";
+import { DIMENSIONS, type Dimension, type ScoreWeights } from "./labels";
 
 export interface ScoreInput {
   price_myr: number | null;
