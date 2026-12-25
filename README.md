@@ -17,7 +17,13 @@ A complete test copy that runs only on your own computer. No accounts, keys or p
 4. On the **Dashboard**, choose **Run next week's cycle now**. Three test videos appear in the **Video Bank** over the next few minutes.
 5. Approve one, reject one and ask for a revision on the third. Download the approved one, mark it as posted and enter some results.
 
-The writing comes from templates and the voice is robotic, so this tests the system, not video quality. Web research and team conversations need an AI key, and say so.
+The writing comes from templates and the voice is robotic, so this tests the system, not video quality. Web research and team conversations need an AI model, and say so.
+
+To let the team talk for free, install [Ollama](https://ollama.com), download a model there, and create a file named `dry-run/.env` with these two lines before starting. Use the name of the model you downloaded. Small models write weaker Bahasa Melayu and cannot search the web:
+```
+AI_COMPAT_BASE_URL=http://host.docker.internal:11434/v1
+AI_COMPAT_MODEL=your-model-name
+```
 
 Stop it, keeping your test data:
 ```bash
