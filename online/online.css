@@ -36,3 +36,9 @@ main.chatting { max-width: none; padding: 0; }
 @media (max-width: 1023px) { .wa { grid-template-columns: 1fr; height: calc(100dvh - 56px); } .wa .wt { display: none; } .wa.open .wt { display: flex; } .wa.open .wl { display: none; } .bk { display: block; } #feed li { max-width: 88%; } }
 .ng { padding: 8px 16px; } .ge { margin-left: auto; } .wt header .ge { flex: none; }
 .gf { max-width: 640px; display: grid; gap: 8px; } .gf fieldset { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; margin: 12px 0; } .gf legend { padding: 0; } .gm { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; cursor: pointer; } .gm input { width: 20px; height: 20px; accent-color: var(--brand); } .gm small { display: block; color: var(--soft); font-size: 13px; }
+.ge { display: flex; gap: 8px; flex: none; }
+.nd { display: grid; gap: 4px; font-size: 14px; } .nd li { padding: 6px 0; overflow-wrap: anywhere; } .td { display: flex; gap: 12px; align-items: flex-start; min-height: 32px; cursor: pointer; } .td input { width: 20px; height: 20px; flex: none; accent-color: var(--brand); } .td .dim { text-decoration: line-through; }
+.mn { display: grid; gap: 8px; font-size: 14px; } .mn div { display: flex; justify-content: space-between; gap: 12px; } .mn dt { color: var(--soft); } .mn dd { font-weight: 600; text-align: right; }
+.fg { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 16px; font-size: 14px; } .fg dt, .vw dt { font-size: 12px; color: var(--soft); } .fg dd { font-weight: 600; } .vw { display: grid; gap: 12px; font-size: 14px; } .vw li, .dl li { list-style: disc; margin-left: 18px; }
+.dc { display: grid; gap: 24px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); align-items: start; }
+.mn dd { white-space: nowrap; } .vf + * { margin-top: 24px; }

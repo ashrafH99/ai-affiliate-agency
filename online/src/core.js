@@ -54,8 +54,8 @@ export const tiktokPage = (url) => String(url ?? "").match(PAGE)?.[0] ?? null;
 export const tiktokSearch = (name) => `https://www.tiktok.com/search?q=${encodeURIComponent(name)}`;
 
 /* Saved data. Every item is its own document, kept in memory while the page is open. */
-export const DEFAULTS = { focus: "home and kitchen, beauty tools, phone accessories, baby and kids", videos: 3, slots: ["08:00", "14:00", "20:00"], products: 8, weights: { demand: 25, momentum: 20, commission: 20, competition: 15, content: 10, pricing: 10 }, lessons: "" };
-export const data = { ready: false, offline: false, settings: { ...DEFAULTS }, products: new Map(), videos: new Map(), chats: new Map(), meetings: new Map(), activity: [] };
+export const DEFAULTS = { focus: "home and kitchen, beauty tools, phone accessories, baby and kids", videos: 3, slots: ["08:00", "14:00", "20:00"], products: 8, weekVideos: 21, weekProducts: 50, weights: { demand: 25, momentum: 20, commission: 20, competition: 15, content: 10, pricing: 10 }, lessons: "" };
+export const data = { ready: false, offline: false, settings: { ...DEFAULTS }, products: new Map(), videos: new Map(), chats: new Map(), meetings: new Map(), decisions: new Map(), activity: [] };
 const pending = new Map();
 /** Saves one document. Writes to the same document wait for each other. */
 export async function put(col, doc) {
@@ -80,13 +80,14 @@ export async function load() {
   const db = await store; if (!db) { data.offline = true; data.ready = true; return; }
   const all = async (c) => (await db.collection(c).get()).docs.map((s) => ({ ...s.data(), id: s.data().id ?? s.id }));
   try {
-    const [s, lids, products, videos, chats, meetings, activity] = await Promise.all([db.doc("settings/main").get(), db.doc("videos/lids").get(), all("products"), all("videos"), all("chats"), all("meetings"), db.collection("activity").orderBy("at", "desc").limit(80).get()]);
+    const [s, lids, products, videos, chats, meetings, decisions, activity] = await Promise.all([db.doc("settings/main").get(), db.doc("videos/lids").get(), all("products"), all("videos"), all("chats"), all("meetings"), all("decisions"), db.collection("activity").orderBy("at", "desc").limit(80).get()]);
     if (s.exists) data.settings = { ...DEFAULTS, ...s.data(), weights: { ...DEFAULTS.weights, ...s.data().weights } };
     for (const v of videos) if (v.id && v.id !== "lids" && v.title) data.videos.set(v.id, v);
     if (lids.exists) data.videos.set("lids", { ...FIRST_VIDEO, ...lids.data() });
     for (const p of products) if (p.id && p.name) data.products.set(p.id, p);
     for (const c of chats) if (c.id && Array.isArray(c.messages)) data.chats.set(c.id, { ...c, messages: c.messages.map((m) => ({ ...m })) });
     for (const m of meetings) if (m.id && Array.isArray(m.messages)) data.meetings.set(m.id, m);
+    for (const d of decisions) if (d.id && Array.isArray(d.actions)) data.decisions.set(d.id, { ...d, actions: d.actions.map((a) => ({ ...a })) });
     data.activity = activity.docs.map((x) => x.data()); data.ready = true;
   } catch { data.offline = true; data.ready = true; }
 }
@@ -97,6 +98,7 @@ export const when = (t, o = { day: "numeric", month: "short", hour: "numeric", m
 export const today = () => new Date().toLocaleDateString("en-CA", { timeZone: TZ });
 export const addDays = (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 export const monday = (d = today()) => addDays(d, -((new Date(`${d}T00:00:00Z`).getUTCDay() + 6) % 7));
+export const weekStart = () => Date.parse(`${monday()}T00:00:00+08:00`);
 export const rm = (n) => (n == null ? null : `RM${Number(n).toFixed(2)}`);
 export const str = (v, max = 300) => (typeof v === "string" || typeof v === "number" ? String(v).trim().slice(0, max) : "");
 export const num = (v, lo = 0, hi = 1e9) => { const n = typeof v === "string" ? Number(v.replace(/[^\d.-]/g, "") || NaN) : v; return typeof n === "number" && Number.isFinite(n) && n >= lo && n <= hi ? n : null; };

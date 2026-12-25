@@ -17,17 +17,19 @@ export async function start(title, work) {
   try { await work(ctl.signal); return true; } catch (e) { job.error = explain(e); if (e?.code !== "cancelled") log("operations", `${title}: ${job.error}`, false); return false; }
   finally { Object.assign(job, { busy: false, step: "", progress: null, stop: null }); changed(); }
 }
+/** Claude replies used so far, so each video can show what it took from the plan. */
+let replies = 0;
 const ask = async (who, prompt, signal, more = {}) => {
   if (signal?.aborted) throw { code: "cancelled" };
   const own = list(data.chats.get(who)?.messages).filter((m) => m.a === "ceo").slice(-8).map((m) => `- ${m.t}`).join("\n");
   const text = `${role(who)}${own ? `\n\nThe CEO told you this privately. Follow any standing instructions in it, and do not mention it to anyone:\n${own}` : ""}\n\n${prompt}`;
-  return (await claude()).json(text, { cache: false, signal, ...more });
+  replies++; return (await claude()).json(text, { cache: false, signal, ...more });
 };
 
 /** Like ask, but also returns the pages the search really found, so links can be checked against them. */
 const searchWeb = async (who, prompt, signal) => {
   if (signal?.aborted) throw { code: "cancelled" };
-  const r = await (await claude())(`${role(who)}\n\n${prompt}`, { cache: false, signal, webSearch: true }), t = r.text;
+  replies++; const r = await (await claude())(`${role(who)}\n\n${prompt}`, { cache: false, signal, webSearch: true }), t = r.text;
   try { return { value: JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)), found: list(r.sources).map((s) => String(s.url)) }; } catch { throw { code: "invalid_json" }; }
 };
 const tiktokLink = (url, found) => { const page = tiktokPage(url), id = tiktokId(url); return page && { url: page, confirmed: found.some((f) => tiktokId(f) === id), at: Date.now() }; };
@@ -61,19 +63,36 @@ Prefer products under RM80 that are easy to show in a simple animation and whose
 "tiktok_url" is the exact address of that same product's page on shop-my.tiktok.com, copied from a search result. Use null when no result shows it. Never build, guess or complete an address, and never use an Indonesian or American page.
 Record only what a page you found actually says. Leave a figure null when no page gives it. Never estimate.
 Return only JSON: {"products":[{"name":"specific product name, max 80 characters","category":"","tiktok_url":"https://shop-my.tiktok.com/pdp/..." or null,"price_myr":number or null,"commission_rate":percent or null,"units_sold_30d":number or null,"units_sold_total":number or null,"rating":0-5 or null,"review_count":number or null,"facts":["2 to 6 concrete features in Bahasa Melayu, as stated by the source"],"why":"one sentence on why it could work as a video, clearly your opinion","sources":[{"url":"https://...","title":""}]}],"note":"one honest sentence on what you could not find"}`, signal);
-  let added = 0, skipped = 0; const missing = [];
+  let added = 0, skipped = 0; const missing = [], fresh = [];
   for (const x of list(r?.products).slice(0, count)) {
     const name = str(x?.name, 80), sources = list(x?.sources).map((s) => ({ url: str(s?.url, 500), title: str(s?.title, 120) })).filter((s) => /^https:\/\//.test(s.url)), tiktok = tiktokLink(x?.tiktok_url, found), fs = list(x?.facts).map((f) => str(f, 200)).filter((f) => f.length > 2).slice(0, 8);
     if (tiktok && !sources.some((s) => tiktokId(s.url) === tiktokId(tiktok.url))) sources.unshift({ url: tiktok.url, title: "TikTok Shop Malaysia" });
     if (name.length < 3 || !sources.length || findProhibited(name) || findCounterfeit(name)) { skipped++; continue; }
     const { product, isNew } = await addProduct({ name, tiktok, category: str(x.category, 60), price_myr: num(x.price_myr, 0.1, 1e5), commission_rate: num(x.commission_rate, 0, 100), units_sold_30d: num(x.units_sold_30d), units_sold_total: num(x.units_sold_total), rating: num(x.rating, 0, 5), review_count: num(x.review_count), why: str(x.why, 300), origin: "web", researched: Date.now(), facts: fs.map((text) => ({ text, source: sources[0].url })), sources });
-    if (isNew) added++; if (!product.tiktok) missing.push(product);
+    if (isNew) { added++; fresh.push(product); } if (!product.tiktok) missing.push(product);
   }
-  if (missing.length) try { await findLinks(missing, signal); } catch (e) { if (e?.code !== "invalid_json" && e?.code !== "upstream_error") throw e; }
+  if (missing.length) await optional(() => findLinks(missing, signal));
+  if (fresh.length) await optional(() => analyse(fresh, signal));
   log("researcher", `Found ${added} new product${added === 1 ? "" : "s"}${skipped ? `, and left out ${skipped} without a usable source` : ""}. ${str(r?.note, 200)}`);
   if (!added && !data.products.size) throw new Problem("Aina found no products with a usable source. Try a more specific focus.");
   return added;
 }
+
+/** Extra steps may come back unusable without spoiling the main one. Limits, Stop and permission still end the work. */
+const optional = async (f) => { try { return await f(); } catch (e) { if (e?.code !== "invalid_json" && e?.code !== "upstream_error") throw e; } };
+/** Mei Ling's reading of a product. It is stored apart from the facts, because scripts may only claim facts. */
+export async function analyse(products, signal, web = false) {
+  step(products.length === 1 ? `Mei Ling is studying "${products[0].name}"` : `Mei Ling is studying ${products.length} products`);
+  const search = web && (await canSearch()), prompt = `Give your view of each product below as a short-video affiliate product in Malaysia.\n${products.map((p, i) => `${i + 1}. ${p.name}; price ${rm(p.price_myr) ?? "unknown"}; facts: ${facts(p).join(" | ") || "none recorded"}`).join("\n")}\n\n${search ? "Search the web for similar products sold in Malaysia, and name real alternatives with their prices only where a page shows them." : "You cannot look anything up now, so describe the kinds of alternatives buyers compare it with. Do not name shops, prices or sales."}\nThese are judgements, so never write a figure that you were not given${search ? " or did not find" : ""}. Advantages must follow from the recorded facts.\nReturn only JSON: {"views":[{"number":1,"audience":"who buys it, specifically","advantages":["2 to 4"],"objections":["2 or 3 doubts a buyer would have"],"competitors":"one or two sentences","gap":"what most videos about it miss, one sentence","ideas":["2 or 3 video situations"]}]}`;
+  const { value, found } = search ? await searchWeb("analyst", prompt, signal) : { value: await ask("analyst", prompt, signal), found: [] };
+  let n = 0; for (const x of list(value?.views)) {
+    const p = products[num(x?.number, 1, products.length) - 1], audience = str(x?.audience), few = (v) => list(v).map((t) => str(t, 200)).filter(Boolean).slice(0, 4); if (!p || !audience) continue;
+    p.view = { audience, advantages: few(x.advantages), objections: few(x.objections), competitors: str(x.competitors, 600), gap: str(x.gap), ideas: few(x.ideas), at: Date.now(), searched: search, sources: found.filter((u) => /^https:\/\//.test(u)).slice(0, 5) }; await put("products", p); n++;
+  }
+  if (!n) throw { code: "invalid_json" }; log("analyst", `Studied ${n} product${n === 1 ? "" : "s"}`);
+}
+/** The best ten that can be made now, and the best five of those. */
+export const shortlist = () => ranked().filter(({ p }) => usable(p)).slice(0, 10).map(({ p }) => p.id);
 
 /** Looks for the exact TikTok Shop Malaysia page of products already on file. */
 export async function findLinks(products, signal) {
@@ -100,7 +119,7 @@ function openSlots(n) {
 }
 export async function plan(n, products, signal) {
   step("Danial is pitching ideas");
-  const sheet = products.map((p, i) => `Product ${i + 1}: ${p.name}${p.price_myr ? `, ${rm(p.price_myr)}` : ""}\nFacts: ${facts(p).join(" | ")}`).join("\n\n"), wanted = Math.min(n * 2, 12);
+  const sheet = products.map((p, i) => `Product ${i + 1}: ${p.name}${p.price_myr ? `, ${rm(p.price_myr)}` : ""}\nFacts: ${facts(p).join(" | ")}${p.view ? `\nMei Ling\u2019s opinion, not facts: buyers are ${p.view.audience}; doubts: ${p.view.objections.join("; ")}; gap: ${p.view.gap}` : ""}`).join("\n\n"), wanted = Math.min(n * 2, 12);
   const first = await ask("creative", `Pitch ${wanted} different short-video concepts for these products. Spread them evenly, and never pitch the same situation twice.\n\n${sheet}\n\nRecent videos, so avoid repeating them:\n${recent()}\n${data.settings.lessons ? `\nWhat past results taught us: ${data.settings.lessons}\n` : ""}\nThe videos are 22 to 30 second flat-style animations with on-screen Bahasa Melayu text and music. There is no narrator, no camera and no real person.\nReturn only JSON: {"concepts":[{"product":product number,"title":"short title in Bahasa Melayu","format":"one of ${FORMAT_IDS.filter((f) => f !== "ai_scenes" && f !== "hybrid").join(", ")}","hook_style":"one of ${HOOK_STYLE_IDS.join(", ")}","angle":"the one idea that makes it worth watching","audience":"who, specifically","storyline":"2 or 3 sentences"}]}`, signal);
   const pitched = list(first?.concepts).map((c) => ({ product: products[num(c?.product, 1, products.length) - 1], title: str(c?.title, 90), format: FORMAT_IDS.includes(c?.format) ? c.format : "relatable", hook_style: HOOK_STYLE_IDS.includes(c?.hook_style) ? c.hook_style : "situation", angle: str(c?.angle), audience: str(c?.audience, 200), storyline: str(c?.storyline, 600) })).filter((c) => c.product && c.title && c.storyline);
   if (!pitched.length) throw new Problem("Danial's ideas came back incomplete. Try again.");
@@ -133,6 +152,12 @@ function readScript(r, v) {
   if (twin) wrong.push(`is too similar to "${twin.title}"`);
   return { s, wrong };
 }
+/** A second opinion on the script. It is a judgement, so a review that fails to arrive never blocks a video. */
+const review = (s, v, signal) => optional(async () => {
+  const x = await ask("creative", `Review this 22 to 30 second on-screen script for a TikTok Shop video in Bahasa Melayu Malaysia. Be strict: 5 is ordinary, 8 is genuinely good.\nProduct: ${v.productName}\nIdea: ${v.concept?.angle ?? ""}\nHook: ${s.hooks[s.hook]}\nScenes:\n${s.scenes.map((c) => `${c.role}: ${c.text}`).join("\n")}\nCaption: ${s.captions[0]}\n\nReturn only JSON: {"hook":0-10,"story":0-10,"language":0-10,"product":0-10,"cta":0-10,"note":"the most useful improvement, one or two sentences"}`, signal);
+  const parts = Object.fromEntries(["hook", "story", "language", "product", "cta"].map((k) => [k, num(x?.[k], 0, 10)])); if (Object.values(parts).includes(null)) return null;
+  return { total: Math.round(Object.values(parts).reduce((a, b) => a + b, 0) * 2), parts, note: str(x.note, 400) };
+}).then((q) => q ?? null);
 async function write(v, signal) {
   step(`Sofea is writing "${v.title}"`);
   const p = data.products.get(v.product), before = v.request && data.videos.get(v.previous);
@@ -150,6 +175,14 @@ Return only JSON: {"hooks":["5 different hooks, at most 8 words each"],"hook":in
   let r = readScript(await ask("copywriter", brief, signal), v);
   if (r.wrong.length) { step(`Sofea is fixing "${v.title}"`); r = readScript(await ask("copywriter", `${brief}\n\nYour last version had these problems: ${r.wrong.join("; ")}. Your last version: ${JSON.stringify(r.s)}\nFix every one and return the full JSON again.`, signal), v); }
   if (r.wrong.length) throw new Problem(`The script did not pass its checks: ${r.wrong.join("; ")}.`);
+  const checked = async (x) => { step(`Danial is reviewing "${v.title}"`); return review(x.s, v, signal); };
+  let quality = await checked(r);
+  if (quality && quality.total < 70) {
+    step(`Sofea is improving "${v.title}"`);
+    const better = readScript(await ask("copywriter", `${brief}\n\nDanial reviewed this version: ${JSON.stringify(r.s)}\nHis notes: ${quality.note}\nImprove it and return the full JSON again.`, signal), v), q = better.wrong.length ? null : await checked(better);
+    if (q && q.total > quality.total) { r = better; quality = q; }
+  }
+  v.quality = quality;
   r.s.scenes[0].text = words(r.s.hooks[r.s.hook] ?? "") <= 9 && r.s.hooks[r.s.hook] ? r.s.hooks[r.s.hook] : r.s.scenes[0].text;
   v.script = r.s; v.stage = "written"; v.error = ""; await put("videos", v); log("copywriter", `Wrote "${v.title}"${v.version > 1 ? `, version ${v.version}` : ""}`);
 }
@@ -158,7 +191,7 @@ Return only JSON: {"hooks":["5 different hooks, at most 8 words each"],"hook":in
 async function drawing(name, what, v, signal) {
   const text = `${role("producer")}\n\nDraw one picture as SVG for a cheerful flat-style product animation.\nSubject: ${what}\nProduct: ${v.productName}\nStyle: bold simple shapes, 4 to 7 flat harmonious colours, a darker shade of each colour on the right side for depth, one or two soft white highlights, rounded corners, slight three-quarter view from above, instantly recognisable at small size. Think carefully about real proportions and how the parts join.\nRules: viewBox="0 0 800 800", the subject fills most of it and stands on an invisible floor at y=780. Transparent background: no backdrop, floor, wall or frame. No text, letters, logos or faces. Use only path, rect, circle, ellipse, polygon, line, g and gradients, with attributes rather than style blocks. Under 9,000 characters.\nReturn only the SVG.`;
   for (let tries = 0; ; tries++) {
-    const r = await (await claude())(tries ? `${text}\nYour last try could not be used because ${name.why}. Correct that.` : text, { cache: false, signal });
+    replies++; const r = await (await claude())(tries ? `${text}\nYour last try could not be used because ${name.why}. Correct that.` : text, { cache: false, signal });
     try { return await readDrawing(r.text); } catch (e) { name.why = e.message; if (tries) throw new Problem(`Kavin could not draw a picture for this video: ${e.message}.`); }
   }
 }
@@ -178,6 +211,7 @@ async function pictures(v, signal) {
 
 /** Takes one video from wherever it stopped to a stored, checked MP4. */
 export async function produce(v, signal) {
+  const before = replies, used = () => { v.replies = (v.replies ?? 0) + replies - before; };
   try {
     if (!v.script || v.stage === "planned") await write(v, signal);
     const art = await pictures(v, signal), box = await assets; if (!box) throw new Problem("Finished videos cannot be stored here. Open the dashboard from your own Claude account.");
@@ -186,10 +220,10 @@ export async function produce(v, signal) {
     const file = await makeVideo({ scenes: v.script.scenes, art, seed, signal, onProgress: (x) => step(job.step, x) });
     step(`Farah is filing "${v.title}"`);
     const [film, thumb] = [await box.upload(file.blob), await box.upload(file.thumb)];
-    Object.assign(v, { stage: "completed", status: "pending", asset: film.id, thumb: thumb.id, duration: file.duration, size: file.size, width: file.width, height: file.height, finished: Date.now(), error: "" });
+    used(); Object.assign(v, { stage: "completed", status: "pending", asset: film.id, thumb: thumb.id, duration: file.duration, size: file.size, width: file.width, height: file.height, finished: Date.now(), error: "" });
     await put("videos", v); log("producer", `Finished "${v.title}" (${file.duration}s)`); log("content", `Filed "${v.title}" in the Video Bank for your decision`);
   } catch (e) {
-    if (e instanceof Problem || !e?.code) { v.error = explain(e); v.stage = v.script ? "written" : "planned"; v.failed = true; await put("videos", v).catch(() => {}); log("operations", `"${v.title}" stopped: ${v.error}`, false); }
+    if (e instanceof Problem || !e?.code) { v.error = explain(e); v.stage = v.script ? "written" : "planned"; v.failed = true; used(); await put("videos", v).catch(() => {}); log("operations", `"${v.title}" stopped: ${v.error}`, false); }
     throw e;
   }
   v.failed = false; changed();
@@ -232,12 +266,15 @@ export async function learn(rows, signal) {
   const r = await ask("performance", `These are the results the CEO entered:\n${rows}\n\nWhat should the team change in the next videos? Use only these figures, and say so plainly if the sample is small.\nReturn only JSON: {"lessons":"2 to 4 short sentences the creative team can act on"}`, signal);
   const t = str(r?.lessons, 900); if (!t) throw new Problem("Arjun's answer came back incomplete. Try again."); data.settings.lessons = t; await put("settings", { ...data.settings, id: "main" }); log("performance", "Updated the lessons for the next videos");
 }
-export const companyFile = () => {
+/** What a chat may know. Decisions from a private chat are only shown in that chat. */
+export const companyFile = (chat = "group") => {
+  const agreed = [...data.decisions.values()].filter((d) => d.chat === "group" || d.chat === chat).sort((a, b) => b.at - a.at).slice(0, 5);
   const vs = [...data.videos.values()].sort((a, b) => b.created - a.created), posted = vs.filter((v) => v.posted_at);
   return `Today: ${today()}. Target: ${data.settings.videos} videos per weekly run. Research focus: ${data.settings.focus}.
 Work in progress: ${job.busy ? `${job.title}, ${job.step}` : "nothing is running"}.
 Products on file (${data.products.size}): ${ranked().slice(0, 10).map(({ p, a }) => `${p.name} [link ${p.url || p.tiktok?.url || "none"}, price ${rm(p.price_myr) ?? "NOT AVAILABLE"}, commission ${p.commission_rate != null ? p.commission_rate + "%" : "NOT AVAILABLE"}, score ${Math.round(a.total)}${p.stage === "picked" ? ", CEO's pick" : p.stage === "dropped" ? ", dropped by the CEO" : ""}]`).join("; ") || "none yet"}.
 Videos (${vs.length}): ${vs.slice(0, 10).map((v) => `"${v.title}" [${v.stage === "completed" ? { pending: "waiting for the CEO's decision", approved: v.posted_at ? "posted" : "approved", rejected: "rejected", revision_requested: "CEO asked for changes" }[v.status] : "not finished"}]`).join("; ")}.
-Results: ${posted.filter((v) => v.results).map((v) => `"${v.title}": ${Object.entries(v.results).filter(([, x]) => x != null).map(([k, x]) => `${k} ${x}`).join(", ")}`).join("; ") || "none recorded yet"}.`;
+Results: ${posted.filter((v) => v.results).map((v) => `"${v.title}": ${Object.entries(v.results).filter(([, x]) => x != null).map(([k, x]) => `${k} ${x}`).join(", ")}`).join("; ") || "none recorded yet"}.
+Saved decisions: ${agreed.map((d) => `${d.title}: ${d.decisions.join("; ")}. To do: ${d.actions.filter((a) => !a.done).map((a) => `${a.who} ${a.text}`).join("; ") || "nothing left"}`).join(" / ") || "none"}.`;
 };
 export { TEAM };
