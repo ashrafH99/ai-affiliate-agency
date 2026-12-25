@@ -4,6 +4,30 @@ An AI team that researches TikTok Shop Malaysia products, debates video concepts
 
 The app never posts to TikTok and never asks for a TikTok login.
 
+## Try it first, free
+
+A complete test copy that runs only on your own computer. No accounts, keys or payment. You need [Docker Desktop](https://www.docker.com/products/docker-desktop/) and about 10 GB of free disk space.
+
+1. In the project folder, start it. The first time downloads and builds everything, so it takes a while:
+   ```bash
+   docker compose -f dry-run/docker-compose.yml up -d --build
+   ```
+2. Open http://localhost:3000 and sign in with `owner@example.com` and `dry-run-password`.
+3. On **Research**, import `dry-run/sample-products.csv`. These are made-up products for testing.
+4. On the **Dashboard**, choose **Run next week's cycle now**. Three test videos appear in the **Video Bank** over the next few minutes.
+5. Approve one, reject one and ask for a revision on the third. Download the approved one, mark it as posted and enter some results.
+
+The writing comes from templates and the voice is robotic, so this tests the system, not video quality. Web research and team conversations need an AI key, and say so.
+
+Stop it, keeping your test data:
+```bash
+docker compose -f dry-run/docker-compose.yml down
+```
+Stop it and erase the test data:
+```bash
+docker compose -f dry-run/docker-compose.yml down -v
+```
+
 ## What you need
 
 | | Service | Needed? | Cost |
@@ -64,8 +88,6 @@ Every paid call is reserved against your monthly limit (RM100 at first, changeab
 A rough estimate with the default Claude model, 21 videos and 50 products a week is US$6 to 7 a week, or RM125 a month, which is above the starting limit. Raise the limit, lower the targets, or set `CLAUDE_MODEL` to a cheaper model. Your real figures appear on the dashboard and on each video.
 
 The default Claude model requires your Anthropic organisation to allow 30-day data retention.
-
-To try the whole system for free, enable **Basic writer** and **eSpeak NG** on the Providers page. The videos are plain and the voice is robotic, so treat them as tests.
 
 ## What it will not do
 

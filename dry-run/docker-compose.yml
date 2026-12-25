@@ -1,0 +1,115 @@
+# A complete test copy on your own computer: no accounts, no keys, no cost.
+# The passwords and tokens below protect nothing but this copy, which only your computer can reach. Never use them for a real project.
+name: agency-dry-run
+x-jwt: &jwt dry-run-only-jwt-secret-with-at-least-32-characters
+x-anon: &anon eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6ImRyeS1ydW4iLCJpYXQiOjE3MDAwMDAwMDAsImV4cCI6MjEwMDAwMDAwMH0.6NC_LVar3Hj3rqNC6_iysTIlzrlSm7C5QVyASDUGcR4
+x-service: &service eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIiwiaXNzIjoiZHJ5LXJ1biIsImlhdCI6MTcwMDAwMDAwMCwiZXhwIjoyMTAwMDAwMDAwfQ.QkXNFMoxZlDYwdI3w4W-t5K3UhPSk-mVBQW__n-65ZI
+x-app: &app
+  DATABASE_URL: postgres://postgres:postgres@db:5432/postgres
+  NEXT_PUBLIC_SUPABASE_URL: http://localhost:54321
+  NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: *anon
+  SUPABASE_SECRET_KEY: *service
+  OWNER_EMAIL: owner@example.com
+  OWNER_PASSWORD: dry-run-password
+
+services:
+  db:
+    image: supabase/postgres:17.6.1.063
+    environment: { POSTGRES_PASSWORD: postgres, JWT_SECRET: *jwt }
+    volumes: ["db:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "PGPASSWORD=postgres psql -h 127.0.0.1 -U supabase_admin postgres -c 'select 1'"]
+      interval: 3s
+      retries: 40
+  db-passwords:
+    image: supabase/postgres:17.6.1.063
+    depends_on: { db: { condition: service_healthy } }
+    environment: { PGPASSWORD: postgres }
+    entrypoint: ["psql", "-q", "-v", "ON_ERROR_STOP=1", "-h", "db", "-U", "supabase_admin", "postgres", "-c"]
+    command: ["alter user supabase_auth_admin password 'postgres'; alter user authenticator password 'postgres'; alter user supabase_storage_admin password 'postgres'; alter user postgres password 'postgres';"]
+  auth:
+    image: supabase/gotrue:v2.185.0
+    depends_on: { db-passwords: { condition: service_completed_successfully } }
+    restart: on-failure
+    environment:
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: "9999"
+      API_EXTERNAL_URL: http://localhost:54321
+      GOTRUE_SITE_URL: http://localhost:3000
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:postgres@db:5432/postgres
+      GOTRUE_DISABLE_SIGNUP: "true"
+      GOTRUE_JWT_ADMIN_ROLES: service_role
+      GOTRUE_JWT_AUD: authenticated
+      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
+      GOTRUE_JWT_EXP: "3600"
+      GOTRUE_JWT_SECRET: *jwt
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
+  rest:
+    image: postgrest/postgrest:v14.1
+    depends_on: { db-passwords: { condition: service_completed_successfully } }
+    restart: on-failure
+    environment:
+      PGRST_DB_URI: postgres://authenticator:postgres@db:5432/postgres
+      PGRST_DB_SCHEMAS: public
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_JWT_SECRET: *jwt
+  storage:
+    image: supabase/storage-api:v1.33.0
+    depends_on: { rest: { condition: service_started } }
+    restart: on-failure
+    environment:
+      ANON_KEY: *anon
+      SERVICE_KEY: *service
+      POSTGREST_URL: http://rest:3000
+      PGRST_JWT_SECRET: *jwt
+      AUTH_JWT_SECRET: *jwt
+      DATABASE_URL: postgres://supabase_storage_admin:postgres@db:5432/postgres
+      FILE_SIZE_LIMIT: "52428800"
+      STORAGE_BACKEND: file
+      FILE_STORAGE_BACKEND_PATH: /var/lib/storage
+      TENANT_ID: stub
+      REGION: stub
+      GLOBAL_S3_BUCKET: stub
+      ENABLE_IMAGE_TRANSFORMATION: "false"
+    volumes: ["files:/var/lib/storage"]
+  # One address in front of the three services, as Supabase has. The app containers share its network, so
+  # http://localhost:54321 means the same thing to them and to your browser.
+  gateway:
+    image: agency-dry-run-worker
+    build: { context: .., target: worker }
+    init: true
+    command: ["node", "scripts/dry-run-gateway.mjs"]
+    ports: ["127.0.0.1:3000:3000", "127.0.0.1:54321:54321"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "Promise.all(['auth/v1/health','storage/v1/status'].map(p=>fetch('http://127.0.0.1:54321/'+p).then(r=>{if(!r.ok)throw 0}))).then(()=>process.exit(0),()=>process.exit(1))"]
+      interval: 3s
+      retries: 40
+    depends_on: { auth: { condition: service_started }, storage: { condition: service_started } }
+  setup:
+    image: agency-dry-run-worker
+    build: { context: .., target: worker }
+    network_mode: "service:gateway"
+    environment: *app
+    command: ["node", "--import", "tsx", "scripts/dry-run-setup.ts"]
+    depends_on: { gateway: { condition: service_healthy } }
+  web:
+    image: agency-dry-run-web
+    build:
+      context: ..
+      target: web
+      args: { NEXT_PUBLIC_SUPABASE_URL: "http://localhost:54321", NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: *anon }
+    network_mode: "service:gateway"
+    environment: *app
+    depends_on: { setup: { condition: service_completed_successfully } }
+  worker:
+    image: agency-dry-run-worker
+    build: { context: .., target: worker }
+    network_mode: "service:gateway"
+    init: true
+    environment: *app
+    depends_on: { setup: { condition: service_completed_successfully } }
+
+volumes:
+  db:
+  files:
