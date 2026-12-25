@@ -2,7 +2,7 @@
 import { checkScript, findCounterfeit, findProhibited, similarity } from "../../src/lib/compliance";
 import { FORMAT_IDS, FORMAT_LABEL, HOOK_STYLE_IDS } from "../../src/lib/labels";
 import { scoreProduct, screenProduct } from "../../src/lib/scoring";
-import { Problem, TEAM, addDays, assets, canSearch, claude, data, explain, list, log, monday, num, put, rm, role, store, str, today } from "./core.js";
+import { Problem, TEAM, addDays, assets, canSearch, claude, data, explain, list, log, monday, num, put, rm, role, store, str, tiktokId, tiktokPage, today } from "./core.js";
 import { canMakeVideo, loadPicture, makeVideo, readDrawing } from "./studio.js";
 
 export const job = { busy: false, title: "", step: "", progress: null, error: "", stop: null };
@@ -24,6 +24,14 @@ const ask = async (who, prompt, signal, more = {}) => {
   return (await claude()).json(text, { cache: false, signal, ...more });
 };
 
+/** Like ask, but also returns the pages the search really found, so links can be checked against them. */
+const searchWeb = async (who, prompt, signal) => {
+  if (signal?.aborted) throw { code: "cancelled" };
+  const r = await (await claude())(`${role(who)}\n\n${prompt}`, { cache: false, signal, webSearch: true }), t = r.text;
+  try { return { value: JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)), found: list(r.sources).map((s) => String(s.url)) }; } catch { throw { code: "invalid_json" }; }
+};
+const tiktokLink = (url, found) => { const page = tiktokPage(url), id = tiktokId(url); return page && { url: page, confirmed: found.some((f) => tiktokId(f) === id), at: Date.now() }; };
+
 /* Products */
 export const facts = (p) => list(p.facts).map((f) => f.text);
 export function assess(p) {
@@ -36,7 +44,8 @@ export const ranked = () => [...data.products.values()].map((p) => ({ p, a: asse
 const key = (n) => n.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 export async function addProduct(p) {
   const old = [...data.products.values()].find((x) => key(x.name) === key(p.name)), next = old ?? { id: crypto.randomUUID(), stage: "new", facts: [], sources: [], media: [], at: Date.now() };
-  for (const [k, v] of Object.entries(p)) if (v != null && v !== "" && !["facts", "sources"].includes(k)) next[k] = v;
+  for (const [k, v] of Object.entries(p)) if (v != null && v !== "" && !["facts", "sources", "tiktok"].includes(k)) next[k] = v;
+  if (p.tiktok && (p.tiktok.confirmed || !next.tiktok?.confirmed)) next.tiktok = p.tiktok;
   const seen = new Set(facts(next).map(key)); next.facts = [...next.facts, ...list(p.facts).filter((f) => !seen.has(key(f.text)))].slice(0, 20);
   const urls = new Set(next.sources.map((s) => s.url)); next.sources = [...next.sources, ...list(p.sources).filter((s) => !urls.has(s.url))].slice(0, 10);
   data.products.set(next.id, next); await put("products", next); return { product: next, isNew: !old };
@@ -45,22 +54,37 @@ export async function research(brief, signal, count = data.settings.products) {
   if (!(await canSearch())) throw new Problem("Aina cannot search the web here, because web search is off for your Claude account. Add products by hand or import a CSV on the Research page.");
   step("Aina is searching the web for products");
   const known = [...data.products.values()].map((p) => p.name).slice(-60).join("; ") || "none";
-  const r = await ask("researcher", `Search the web and find up to ${count} specific physical products that suit short TikTok Shop videos for Malaysian buyers.
+  const { value: r, found } = await searchWeb("researcher", `Search the web and find up to ${count} specific physical products that suit short TikTok Shop videos for Malaysian buyers.
 Focus: ${brief || data.settings.focus}.
 Already on file, so do not repeat: ${known}.
-Prefer products under RM80 that are easy to show in a simple animation and whose features are published. Look for Malaysian listings, shop pages, reviews and trend articles.
+Prefer products under RM80 that are easy to show in a simple animation and whose features are published. Search TikTok Shop Malaysia first: its product pages are at https://shop-my.tiktok.com/pdp/ followed by a number, so include "TikTok Shop Malaysia" and Malay product words in your searches. Then use trend rankings, reviews and other Malaysian listings.
+"tiktok_url" is the exact address of that same product's page on shop-my.tiktok.com, copied from a search result. Use null when no result shows it. Never build, guess or complete an address, and never use an Indonesian or American page.
 Record only what a page you found actually says. Leave a figure null when no page gives it. Never estimate.
-Return only JSON: {"products":[{"name":"specific product name, max 80 characters","category":"","price_myr":number or null,"commission_rate":percent or null,"units_sold_30d":number or null,"units_sold_total":number or null,"rating":0-5 or null,"review_count":number or null,"facts":["2 to 6 concrete features in Bahasa Melayu, as stated by the source"],"why":"one sentence on why it could work as a video, clearly your opinion","sources":[{"url":"https://...","title":""}]}],"note":"one honest sentence on what you could not find"}`, signal, { webSearch: true });
-  let added = 0, skipped = 0;
+Return only JSON: {"products":[{"name":"specific product name, max 80 characters","category":"","tiktok_url":"https://shop-my.tiktok.com/pdp/..." or null,"price_myr":number or null,"commission_rate":percent or null,"units_sold_30d":number or null,"units_sold_total":number or null,"rating":0-5 or null,"review_count":number or null,"facts":["2 to 6 concrete features in Bahasa Melayu, as stated by the source"],"why":"one sentence on why it could work as a video, clearly your opinion","sources":[{"url":"https://...","title":""}]}],"note":"one honest sentence on what you could not find"}`, signal);
+  let added = 0, skipped = 0; const missing = [];
   for (const x of list(r?.products).slice(0, count)) {
-    const name = str(x?.name, 80), sources = list(x?.sources).map((s) => ({ url: str(s?.url, 500), title: str(s?.title, 120) })).filter((s) => /^https:\/\//.test(s.url)), fs = list(x?.facts).map((f) => str(f, 200)).filter((f) => f.length > 2).slice(0, 8);
+    const name = str(x?.name, 80), sources = list(x?.sources).map((s) => ({ url: str(s?.url, 500), title: str(s?.title, 120) })).filter((s) => /^https:\/\//.test(s.url)), tiktok = tiktokLink(x?.tiktok_url, found), fs = list(x?.facts).map((f) => str(f, 200)).filter((f) => f.length > 2).slice(0, 8);
+    if (tiktok && !sources.some((s) => tiktokId(s.url) === tiktokId(tiktok.url))) sources.unshift({ url: tiktok.url, title: "TikTok Shop Malaysia" });
     if (name.length < 3 || !sources.length || findProhibited(name) || findCounterfeit(name)) { skipped++; continue; }
-    const { isNew } = await addProduct({ name, category: str(x.category, 60), price_myr: num(x.price_myr, 0.1, 1e5), commission_rate: num(x.commission_rate, 0, 100), units_sold_30d: num(x.units_sold_30d), units_sold_total: num(x.units_sold_total), rating: num(x.rating, 0, 5), review_count: num(x.review_count), why: str(x.why, 300), origin: "web", researched: Date.now(), facts: fs.map((text) => ({ text, source: sources[0].url })), sources });
-    if (isNew) added++;
+    const { product, isNew } = await addProduct({ name, tiktok, category: str(x.category, 60), price_myr: num(x.price_myr, 0.1, 1e5), commission_rate: num(x.commission_rate, 0, 100), units_sold_30d: num(x.units_sold_30d), units_sold_total: num(x.units_sold_total), rating: num(x.rating, 0, 5), review_count: num(x.review_count), why: str(x.why, 300), origin: "web", researched: Date.now(), facts: fs.map((text) => ({ text, source: sources[0].url })), sources });
+    if (isNew) added++; if (!product.tiktok) missing.push(product);
   }
+  if (missing.length) try { await findLinks(missing, signal); } catch (e) { if (e?.code !== "invalid_json" && e?.code !== "upstream_error") throw e; }
   log("researcher", `Found ${added} new product${added === 1 ? "" : "s"}${skipped ? `, and left out ${skipped} without a usable source` : ""}. ${str(r?.note, 200)}`);
   if (!added && !data.products.size) throw new Problem("Aina found no products with a usable source. Try a more specific focus.");
   return added;
+}
+
+/** Looks for the exact TikTok Shop Malaysia page of products already on file. */
+export async function findLinks(products, signal) {
+  if (!(await canSearch())) throw new Problem("Aina cannot search the web here, because web search is off for your Claude account.");
+  step(products.length === 1 ? `Aina is looking for "${products[0].name}" on TikTok Shop` : `Aina is looking for ${products.length} products on TikTok Shop`);
+  const { value, found } = await searchWeb("researcher", `Find the TikTok Shop Malaysia page of each product below. Those pages are at https://shop-my.tiktok.com/pdp/ followed by a number. Search for each one separately, with "TikTok Shop Malaysia" and its Malay name.\n${products.map((p, i) => `${i + 1}. ${p.name}`).join("\n")}\n\nReturn a page only if a search result shows it and it sells that same product, or for an unbranded product the same kind of item. Copy the address exactly. Never build, guess or complete one. Leave out products you could not find.\nReturn only JSON: {"links":[{"number":1,"url":"https://shop-my.tiktok.com/pdp/...","title":"title of the page"}]}`, signal);
+  let n = 0; for (const x of list(value?.links)) {
+    const p = products[num(x?.number, 1, products.length) - 1], tiktok = p && tiktokLink(x?.url, found); if (!tiktok) continue;
+    tiktok.title = str(x.title, 120); await addProduct({ name: p.name, tiktok, sources: [{ url: tiktok.url, title: tiktok.title || "TikTok Shop Malaysia" }] }); n++;
+  }
+  log("researcher", `Found TikTok Shop pages for ${n} of ${products.length} product${products.length === 1 ? "" : "s"}`); return n;
 }
 
 /* Planning */
@@ -212,7 +236,7 @@ export const companyFile = () => {
   const vs = [...data.videos.values()].sort((a, b) => b.created - a.created), posted = vs.filter((v) => v.posted_at);
   return `Today: ${today()}. Target: ${data.settings.videos} videos per weekly run. Research focus: ${data.settings.focus}.
 Work in progress: ${job.busy ? `${job.title}, ${job.step}` : "nothing is running"}.
-Products on file (${data.products.size}): ${ranked().slice(0, 10).map(({ p, a }) => `${p.name} [price ${rm(p.price_myr) ?? "NOT AVAILABLE"}, commission ${p.commission_rate != null ? p.commission_rate + "%" : "NOT AVAILABLE"}, score ${Math.round(a.total)}${p.stage === "picked" ? ", CEO's pick" : p.stage === "dropped" ? ", dropped by the CEO" : ""}]`).join("; ") || "none yet"}.
+Products on file (${data.products.size}): ${ranked().slice(0, 10).map(({ p, a }) => `${p.name} [link ${p.url || p.tiktok?.url || "none"}, price ${rm(p.price_myr) ?? "NOT AVAILABLE"}, commission ${p.commission_rate != null ? p.commission_rate + "%" : "NOT AVAILABLE"}, score ${Math.round(a.total)}${p.stage === "picked" ? ", CEO's pick" : p.stage === "dropped" ? ", dropped by the CEO" : ""}]`).join("; ") || "none yet"}.
 Videos (${vs.length}): ${vs.slice(0, 10).map((v) => `"${v.title}" [${v.stage === "completed" ? { pending: "waiting for the CEO's decision", approved: v.posted_at ? "posted" : "approved", rejected: "rejected", revision_requested: "CEO asked for changes" }[v.status] : "not finished"}]`).join("; ")}.
 Results: ${posted.filter((v) => v.results).map((v) => `"${v.title}": ${Object.entries(v.results).filter(([, x]) => x != null).map(([k, x]) => `${k} ${x}`).join(", ")}`).join("; ") || "none recorded yet"}.`;
 };

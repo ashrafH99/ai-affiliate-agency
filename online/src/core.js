@@ -47,8 +47,14 @@ export async function claude() {
 }
 export const canSearch = async () => Boolean((await (await ai)?.limits().catch(() => null))?.webSearch);
 
+/* TikTok links. Only a Malaysian product page counts as a direct link. */
+const PAGE = /^https:\/\/(?:shop-my\.tiktok\.com|shop\.tiktok\.com\/my)\/(?:[\w-]+\/)*pdp\/(?:[^/?#\s]+\/)?(\d{12,22})(?=$|[/?#])/i;
+export const tiktokId = (url) => String(url ?? "").match(PAGE)?.[1] ?? null;
+export const tiktokPage = (url) => String(url ?? "").match(PAGE)?.[0] ?? null;
+export const tiktokSearch = (name) => `https://www.tiktok.com/search?q=${encodeURIComponent(name)}`;
+
 /* Saved data. Every item is its own document, kept in memory while the page is open. */
-export const DEFAULTS = { focus: "home and kitchen, beauty tools, phone accessories, baby and kids", videos: 3, slots: ["08:00", "13:00", "20:30"], products: 8, weights: { demand: 25, momentum: 20, commission: 20, competition: 15, content: 10, pricing: 10 }, lessons: "" };
+export const DEFAULTS = { focus: "home and kitchen, beauty tools, phone accessories, baby and kids", videos: 3, slots: ["08:00", "14:00", "20:00"], products: 8, weights: { demand: 25, momentum: 20, commission: 20, competition: 15, content: 10, pricing: 10 }, lessons: "" };
 export const data = { ready: false, offline: false, settings: { ...DEFAULTS }, products: new Map(), videos: new Map(), chats: new Map(), meetings: new Map(), activity: [] };
 const pending = new Map();
 /** Saves one document. Writes to the same document wait for each other. */
