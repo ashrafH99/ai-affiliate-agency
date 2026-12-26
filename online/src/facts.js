@@ -1,7 +1,7 @@
 // The production of one video. Aina researches, Farah checks the facts, Sofea writes, Danial directs, Kavin records, draws and edits, and Farah decides whether it may leave.
 import { readArt } from "./art.js";
 import { Problem, TEAM, ai, assets, data, drop, explain, isFacts, list, log, num, put, store, str, today } from "./core.js";
-import { ACCENTS, CAMERAS, FRAMES, MOODS, PATTERNS, SHIRTS, direct, lookOf, makeFilm } from "./film.js";
+import { ACCENTS, CAMERAS, FRAMES, MOODS, PATTERNS, SHIRTS, direct, lookOf, makeFilm, storyboard } from "./film.js";
 import { DONE, LIMITS, STALE, STANDARD_TEXT, TONE, PICTURE_TEXT } from "./house.js";
 import { NARRATORS, OWN, fitting, speak } from "./narrators.js";
 import { loadFont, plain } from "./studio.js";
@@ -12,7 +12,7 @@ import { close, huddle } from "./team.js";
 import { ask, counted, job, notify, optional, other, search, step, twice, write } from "./work.js";
 
 /** The stages of one video, in order: a key, the name, who does it. */
-export const STAGES = [["idea", "Research", "researcher"], ["agreed", "Team discussion", "analyst"], ["facts", "Fact check", "content"], ["script", "Script and posting texts", "copywriter"], ["direction", "Creative direction", "creative"], ["voice", "Narration", "producer"], ["pictures", "Pictures", "producer"], ["video", "Video rendering", "producer"], ["stored", "Video download", "producer"], ["approval", "Farah's approval", "content"], ["slot", "Scheduling", "analyst"]];
+export const STAGES = [["idea", "Research", "researcher"], ["agreed", "Team discussion", "analyst"], ["facts", "Fact check", "content"], ["script", "Script and posting texts", "copywriter"], ["direction", "Creative direction", "creative"], ["voice", "Narration", "producer"], ["pictures", "Pictures", "producer"], ["board", "Farah's storyboard check", "content"], ["video", "Video rendering", "producer"], ["stored", "Video download", "producer"], ["approval", "Farah's approval", "content"], ["slot", "Scheduling", "analyst"]];
 export const STEPS = STAGES.map(([, name, who]) => [name, who]);
 export const DELIVERIES = { conversational: ["Natural and conversational"], enthusiastic: ["Lively"], documentary: ["Documentary"], calm: ["Calm"] };
 const [SHORT, LONG] = LIMITS.seconds, WORDS = LIMITS.words, ROUNDS = 5, DAILY = 12;
@@ -27,7 +27,10 @@ export const completed = () => facts().filter((v) => v.stage === "completed");
 const dayOf = (t) => new Date(t).toLocaleDateString("en-CA", { timeZone: "Asia/Kuala_Lumpur" });
 export const madeToday = () => completed().find((v) => dayOf(v.finished) === today());
 /** How far a video has come, counted in stages. A stage counts only when all before it are done. */
-export const reached = (v) => { const made = v.asset && !v.stale, n = [true, v.approved || v.stage === "completed", v.facts, v.script && v.captions, v.direction || v.drawn, v.voiced, v.drawn, made || v.rendered, made, made && (v.qc?.approved || v.overruled), v.slot || v.published].findIndex((x) => !x); return n < 0 ? STAGES.length : n; };
+/** What Farah confirmed on the storyboard. Any later change to the words on screen, the script or a picture needs a new yes. */
+const boardKey = (v) => { let n = 2166136261; for (const c of JSON.stringify([v.script?.scenes.map(({ sent, redrawn, doubt, ...s }) => s), v.look, v.drawn])) n = Math.imul(n ^ c.charCodeAt(0), 16777619); return (n >>> 0).toString(36); };
+const boarded = (v) => Boolean(v.script && v.drawn && v.board?.key === boardKey(v));
+export const reached = (v) => { const made = v.asset && !v.stale, n = [true, v.approved || v.stage === "completed", v.facts, v.script && v.captions, v.direction || v.drawn, v.voiced, v.drawn, made || boarded(v), made || v.rendered, made, made && (v.qc?.approved || v.overruled), v.slot || v.published].findIndex((x) => !x); return n < 0 ? STAGES.length : n; };
 /** Writes down when a stage started, finished or failed, and how often it was tried. */
 export function mark(v, key, status, error = "") { const was = v.steps?.[key] ?? {}, now = Date.now(); v.steps = { ...v.steps, [key]: { ...was, status, ...(status === "doing" ? { from: now, runs: (was.runs ?? 0) + 1, error: "" } : { at: now, error }) } }; }
 const doing = (v) => STAGES.find(([k]) => v.steps?.[k]?.status === "doing")?.[0];
@@ -178,6 +181,21 @@ async function lookOver(v, arts, signal) {
   }
 }
 
+/** Farah confirms the storyboard before anything is rendered. What is wrong is changed first, and Farah looks again. */
+async function checkBoard(v, take, arts, signal, keep) {
+  if (boarded(v)) return take; mark(v, "board", "doing"); await keep(); const canSee = (await (await ai)?.limits().catch(() => null))?.images; let still = "";
+  for (let round = 0; round < 3; round++) {
+    step("Kavin is putting the storyboard together"); const images = canSee ? [await storyboard({ ...plan(v, take), arts })] : []; await tell(v, "producer", "content", round ? "that's changed. New storyboard is with you, have another look." : `the storyboard of "${v.title}" is with you: every picture, every caption and the end card. I don't render before your yes.`);
+    step(round ? "Farah is checking the new storyboard" : "Farah is checking the storyboard"); const S = v.script.scenes, r = await twice(() => ask("content", `Kavin sends you the storyboard of "${v.title}" before rendering. ${images.length ? "The attached sheet shows every scene as it will be filmed. For a fact, a is while the first caption shows and b at the end of the scene, with the second caption. The presenter, the flag and the numbered dots belong to the studio's design." : "Pictures cannot be shown to you here, so judge the words."}\n${S.map((s, i) => `Scene ${i}: narrator says "${s.say}" On screen: ${[s.title, s.title2, s.before, s.big, s.unit, s.tag, s.tag2, s.cap, s.sub, s.cap2, s.sub2].filter(Boolean).join(" / ")}${s.picture ? ` Picture: ${s.picture}` : ""}`).join("\n")}\nChecked facts:\n${v.facts.map((f) => `- ${f.text}`).join("\n")}\nCheck that every picture shows what is said and is whole and recognisable, that every caption and figure is right, spelled right, readable and not covered, that the end card is right, and that the CEO's standing rules are kept. Movement, sound and pace come later, in the finished video. Stop only what a viewer would notice; small imperfections are fine.${round ? ` You sent back last time: ${still}` : ""}\nReturn only JSON: {"confirmed":true or false,"message":"what you write to Kavin in the chat, one or two natural sentences","fix":[{"scene":0,"part":"picture or text","problem":"what is wrong and what it should be, concrete"}]}. fix is empty when you confirm.`, signal, { images }));
+    const bad = list(r?.fix).map((b) => ({ i: num(b?.scene, 0, S.length - 1), part: /pic/i.test(b?.part) ? "picture" : "text", note: str(b?.problem, 400) })).filter((b) => b.i != null && b.note).slice(0, 5);
+    if (r?.confirmed === true && !bad.length) { v.board = { key: boardKey(v), at: Date.now() }; await tell(v, "content", "producer", str(r.message, 300) || "storyboard confirmed. You can render."); log("content", `Confirmed the storyboard of "${v.title}"`); mark(v, "board", "done"); await keep(); return take; }
+    still = bad.map((b) => `Scene ${b.i}, ${b.part}: ${b.note}`).join(" ") || str(r?.message, 300) || "no reason given"; await tell(v, "content", "producer", str(r?.message, 300) || still); log("content", `Sent the storyboard of "${v.title}" back: ${still}`); if (round === 2) break;
+    for (const b of bad) if (b.part === "text") await rephrase(v, b.i, b.note, signal); else { const i = Math.min(5, b.i), id = artId(v, i); step(`Kavin is redrawing picture ${i + 1}`); const art = await draw(v, i, signal, b.note); await put("art", { id, what: S[i].picture, svg: art.svg }); arts[i] = { ...art, what: S[i].picture }; loaded.set(id, arts[i]); v.drawn = Date.now(); }
+    if (!(await loadTake(v))) { await narrate(v, signal); v.voiced = true; } take = await loadTake(v); await keep();
+  }
+  throw new Problem(`Farah has not confirmed the storyboard yet, so nothing was rendered: ${still}`);
+}
+
 /* The narration */
 const PIECE = 100_000; export const spoken = (v) => v.script.scenes.map((s) => s.say); const same = (a, b) => list(a).join("\n") === b.join("\n");
 async function clearTake(id, keep = 0) { const d = await saved(id).catch(() => null); if (!d) return; await Promise.all([...Array(d.pieces).keys()].filter((k) => k >= keep).map((k) => drop("art", `${id}-${k}`))); if (!keep) await drop("art", id); }
@@ -197,7 +215,7 @@ export async function narrate(v, signal) {
 /** The natural pace, nudged by at most a tenth so the video stays between 45 and 75 seconds. */
 export function pace(v, take) { const t = direct(v.script.scenes, take).total; return t > LONG ? Math.min(1.1, t / (LONG - 0.5)) : t < SHORT ? Math.max(0.92, t / (SHORT + 0.5)) : 1; }
 /** What the film is made from. */
-export const plan = (v, take) => ({ scenes: v.script.scenes, take, track: musicOf(v), speed: take ? pace(v, take) : 1, look: lookOf(v.look, 1), country: v.country, ai: v.voice !== OWN });
+export const plan = (v, take) => ({ scenes: v.script.scenes, take, track: musicOf(v), speed: take ? pace(v, take) : 1, look: lookOf(v.look, 1), country: v.country });
 /** The studio's own music, for Danial to choose from. */
 export const TRACKS = ["warm and curious, mid-tempo", "bright and cheerful, mid-tempo", "wistful and mysterious, the quickest", "calm and wide, the slowest"];
 export const musicOf = (v) => v.music ?? data.settings.music ?? v.direction?.music ?? [...v.id].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % 4;
@@ -304,6 +322,7 @@ async function work(v, signal, keep) {
   if (data.settings.askVoice && !v.chosen && !v.asset) { v.waits = "voice"; await tell(v, "producer", "", `the script for "${v.title}" is ready. Pick a voice and a delivery on Today, then I record it and make the video.`); await keep(); return "wait"; } delete v.waits;
   let take = await loadTake(v); if (!take) { mark(v, "voice", "doing"); await keep(); take = await narrate(v, signal); mark(v, "voice", "done"); } v.voiced = true; await keep();
   if (!v.drawn) { mark(v, "pictures", "doing"); await keep(); } const arts = await pictures(v, signal); if (!v.drawn) { await lookOver(v, arts, signal); v.drawn = Date.now(); for (const s of v.script.scenes) delete s.sent; log("producer", `Drew the pictures for "${v.title}"`); mark(v, "pictures", "done"); await keep(); }
+  if (!v.asset || v.stale) take = await checkBoard(v, take, arts, signal, keep);
   if (v.recaption) { v.captions = await caption(v, signal, "the script has changed since, so make the texts fit it"); v.recaption = false; await keep(); }
   if (!v.asset || v.stale) {
     const box = await assets; if (!box) throw new Problem("Finished videos cannot be stored here. Open the studio from your own Claude account."); step("Kavin is editing the video", 0); mark(v, "video", "doing"); await keep(); const file = await makeFilm({ ...plan(v, take), arts, signal, onProgress: (x) => step("Kavin is editing the video", x) }); step("Kavin is saving the video"); mark(v, "video", "done"); mark(v, "stored", "doing"); v.rendered = true; await keep(); const clip = await box.upload(file.blob), thumb = await box.upload(file.thumb), old = [v.asset, v.thumb];

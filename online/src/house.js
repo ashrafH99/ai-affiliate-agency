@@ -30,7 +30,7 @@ export const STANDARD = [
   ["Editing", "The opening runs 6 to 8 seconds, each fact 8 to 13, the ending 4 to 6. The next scene opens as a circle from the middle of the picture. Numbered dots show how far along it is."],
   ["Text", "One large figure or word as the headline, counting up. Two short captions per fact, the second on the twist. Never more than two lines, clear of the bottom fifth where the apps put their buttons."],
   ["Sound", "Quiet, light music that drops under the voice, a soft whoosh between scenes and a small pop when something appears. The finished sound sits at about -14 LUFS."],
-  ["Honesty", "Every fact has a source and a second check. Figures match the source exactly or are rounded openly. The ending says the voice is AI-generated."],
+  ["Honesty", "Every fact has a source and a second check. Figures match the source exactly or are rounded openly. Nothing on the video itself mentions AI; that belongs to the switch each app has when it is posted."],
 ];
 export const STANDARD_TEXT = `THE PRODUCTION STANDARD, measured on the CEO's own five videos. It is the minimum, not a suggestion:\n${STANDARD.map(([k, t]) => `- ${k}: ${t}`).join("\n")}`;
 /** What a picture can be here. Learned from the CEO's five videos, and from briefs that nobody could draw. */

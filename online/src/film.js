@@ -95,7 +95,7 @@ function flag(ctx, img, t, x, y, w) {
 function cover(ctx, film, s, t, art, talk, end) {
   const { look } = film; dots(ctx, look, 0, t, end); const pop = end ? out(at(t, 0.1, 0.4)) : 1; ctx.save(); ctx.globalAlpha = pop; text(ctx, s.title.toUpperCase(), 540, 323, `${sized(ctx, s.title.toUpperCase(), "FilmHead", 126, 1000)}px FilmHead`, PAPER); text(ctx, s.title2.toUpperCase(), 540, 434, `${sized(ctx, s.title2.toUpperCase(), "FilmHead", 104, 1000)}px FilmHead`, ACCENTS[look.accent]); ctx.restore();
   framed(ctx, look, () => { picture(ctx, look, art, t + 3, 0, s.camera === "close" ? "push" : s.camera); if (film.flag) flag(ctx, film.flag, t, look.frame === "circle" ? 210 : 190, 620, 420); ctx.save(); ctx.translate(706, 1046); host(ctx, t, talk, { shirt: SHIRTS[look.shirt], wave: true }); ctx.restore(); });
-  captions(ctx, s.cap, s.sub, t, end ? 0.5 : -1, 1e9); if (end && film.ai) { ctx.save(); ctx.globalAlpha = 0.85 * at(t, 0.8, 0.3); text(ctx, "Voice: AI-generated", 540, 1566, "33px FilmSub", PAPER); ctx.restore(); }
+  captions(ctx, s.cap, s.sub, t, end ? 0.5 : -1, 1e9);
 }
 function scene(ctx, film, s, t, arts, talk) {
   const { look } = film, last = film.parts.length - 1; backdrop(ctx, look, look.moods[s.i % 6], t); if (!s.i || s.i === last) return cover(ctx, film, s, t, arts[0], talk, s.i > 0);
@@ -126,7 +126,14 @@ async function soundtrack(film, track) {
   }));
 }
 /** Everything the film needs besides its pictures. */
-const staged = async ({ scenes, take, speed, look, country, ai = true }) => Object.assign(direct(scenes, take, speed), { look, ai, flag: await flagOf(country) });
+const staged = async ({ scenes, take, speed, look, country }) => Object.assign(direct(scenes, take, speed), { look, flag: await flagOf(country) });
+/** The storyboard: every scene drawn by the film itself, each fact with its first and its second caption. */
+export async function storyboard({ arts, ...plan }) {
+  await loadFont(); const film = await staged(plan), last = film.parts.length - 1, shots = film.parts.flatMap((s, i) => (i && i < last ? [[i, "a", Math.min(s.beat, s.len) - 0.15], [i, "b", s.len - 0.1]] : [[i, "", s.len * 0.7]]));
+  const c = document.createElement("canvas"), x = c.getContext("2d", { alpha: false }), w = 300, h = 533, per = 6, bar = 40; c.width = w * per; c.height = (h + bar) * Math.ceil(shots.length / per); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); const one = document.createElement("canvas"), o = one.getContext("2d", { alpha: false }); one.width = W; one.height = H;
+  shots.forEach(([i, k, t], n) => { const s = film.parts[i]; drawFilm(o, film, s.start + Math.max(0.6, t), arts); const px = w * (n % per), py = (h + bar) * Math.floor(n / per); x.drawImage(one, px, py + bar, w - 6, h); x.fillStyle = "#111"; x.font = "28px FilmHead"; x.textAlign = "left"; x.textBaseline = "alphabetic"; x.fillText(`Scene ${i}${k}`, px + 6, py + 30); });
+  return new Promise((r) => c.toBlob(r, "image/jpeg", 0.88));
+}
 /** Plays the real film with sound on a small canvas. `only` plays one scene. */
 export async function preview(canvas, { arts, track, only, ...plan }, onEnd) {
   await loadFont(); const film = await staged(plan), id = canvas.id; let ctx; const onto = (c) => { canvas = c; ctx = c.getContext("2d", { alpha: false }); c.width = W / 2; c.height = H / 2; }; onto(canvas);
