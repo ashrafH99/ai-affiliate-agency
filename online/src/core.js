@@ -64,7 +64,7 @@ export async function put(col, doc) {
   pending.set(key, run);
   try { await run; } catch { throw new Problem("That could not be saved. Check your connection and try again."); }
 }
-export async function drop(col, id) { data[col].delete(id); const db = await store; if (db) await db.doc(`${col}/${id}`).delete(); }
+export async function drop(col, id) { data[col]?.delete(id); const db = await store; if (db) await db.doc(`${col}/${id}`).delete(); }
 export const saveSettings = () => put("settings", { ...data.settings, id: "main" });
 export function log(who, text, ok = true) {
   const a = { id: crypto.randomUUID(), who, text, ok, at: Date.now() }; data.activity.unshift(a); data.activity.length = Math.min(data.activity.length, 80); put("activity", a).catch(() => {});
