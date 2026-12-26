@@ -69,7 +69,7 @@ export const canSearch = async () => Boolean((await (await ai)?.limits().catch((
 
 /* Saved data. Every item is its own document, kept in memory while the page is open. */
 export const DEFAULTS = { topics: "", avoid: "", rules: "", voice: "v1", delivery: "conversational", music: null, auto: true, asked: "", askVoice: false, postAt: "19:00", askIdea: true, pins: [] };
-export const data = { ready: false, offline: false, settings: { ...DEFAULTS }, videos: new Map(), chats: new Map(), meetings: new Map(), decisions: new Map(), reviews: new Map(), tasks: new Map(), activity: [], cloud: null, plans: null, bin: new Map() };
+export const data = { ready: false, offline: false, settings: { ...DEFAULTS }, videos: new Map(), chats: new Map(), meetings: new Map(), decisions: new Map(), reviews: new Map(), tasks: new Map(), activity: [], cloud: null, plans: null, want: null, bin: new Map() };
 const pending = new Map();
 /** Saves one document. Writes to the same document wait for each other. `mix` joins it with what is stored, for documents that two places write to. */
 export async function put(col, doc, mix) {
@@ -93,6 +93,7 @@ export async function follow(changed, busy) {
   watch("tasks", (d, id) => newer(data.tasks, d, id)); watch("reviews", (d, id) => newer(data.reviews, d, id));
   watch("chats", (d, id) => { const c = data.chats.get(id); if (!Array.isArray(d.messages)) return false; if (!c) return newer(data.chats, { ...d, id }, id); const have = new Set(c.messages.map((m) => m.id)), more = d.messages.filter((m) => m.id && !have.has(m.id) && m.at > (c.messages[0]?.at ?? 0)); c.read = Math.max(c.read ?? 0, d.read ?? 0); if (!more.length) return false; c.messages = [...c.messages, ...structuredClone(more)].sort((a, b) => a.at - b.at); c.at = Math.max(c.at ?? 0, d.at ?? 0); return true; });
   try { db.doc("settings/plans").onSnapshot?.((s) => { const d = s.exists ? s.data() : null; if (d && d.at !== data.plans?.at) { data.plans = structuredClone(d); changed("plans"); } }, () => {}); } catch { /* as above */ }
+  try { db.doc("settings/want").onSnapshot?.((s) => { const d = s.exists ? s.data() : null; if (d && JSON.stringify(d) !== JSON.stringify(data.want)) { data.want = structuredClone(d); changed("want"); } }, () => {}); } catch { /* as above */ }
   try { db.doc("settings/cloud").onSnapshot?.((s) => { const d = s.exists ? s.data() : null; if (JSON.stringify(d) !== JSON.stringify(data.cloud)) { data.cloud = d; changed("cloud"); } }, () => {}); } catch { /* as above */ }
   try { db.collection("activity").orderBy("at", "desc").limit(60).onSnapshot?.((s) => { const have = new Set(data.activity.map((a) => a.id)), more = s.docs.map((d) => d.data()).filter((a) => !have.has(a.id)); if (more.length) { data.activity = [...more, ...data.activity].sort((a, b) => b.at - a.at).slice(0, 300); changed("activity"); } }, () => {}); } catch { /* as above */ }
 }
@@ -115,7 +116,7 @@ export async function load() {
   try {
     const [s, lids, videos, chats, meetings, decisions, activity] = await Promise.all([db.doc("settings/main").get(), db.doc("videos/lids").get(), all("videos"), all("chats"), all("meetings"), all("decisions"), db.collection("activity").orderBy("at", "desc").limit(300).get()]);
     for (const c of ["reviews", "tasks"]) for (const d of await all(c).catch(() => [])) if (d.id) data[c].set(d.id, d);
-    for (const k of ["plans", "cloud"]) { const d = await db.doc(`settings/${k}`).get().catch(() => null); if (d?.exists) data[k] = structuredClone(d.data()); }
+    for (const k of ["plans", "cloud", "want"]) { const d = await db.doc(`settings/${k}`).get().catch(() => null); if (d?.exists) data[k] = structuredClone(d.data()); }
     for (const b of await all("settings").catch(() => [])) if (b.id.startsWith("bin-") && b.video?.id) data.bin.set(b.video.id, b);
     if (s.exists) data.settings = { ...DEFAULTS, ...structuredClone(s.data()) };
     for (const v of videos) if (v.id && v.id !== "lids" && v.title) data.videos.set(v.id, v);

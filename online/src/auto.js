@@ -1,7 +1,7 @@
 // The team running itself: planning, proposing, producing and correcting. The page runs this while it is open, and the cloud computer runs the same code on a schedule.
 import { data, put, today } from "./core.js";
 import { completed, ideas, madeToday, planSlot, produce, queue, ready, toApprove } from "./facts.js";
-import { decide, findIdeas, present } from "./ideas.js";
+import { decide, deliver, findIdeas, present } from "./ideas.js";
 import { doTask, during, ensure, nextOwn, planning, proposals, routine, syncVideo } from "./plan.js";
 import { agree } from "./team.js";
 import * as work from "./work.js";
@@ -13,6 +13,7 @@ export function next() {
   const line = queue(), going = line.find((x) => ready(x) && x.started); if (going) return { kind: "make", v: going };
   const talk = routine("talk"); if (talk) return { kind: "plan", id: talk.id };
   if (ideas().some((v) => !v.talked && !v.proposal)) return { kind: "agree" };
+  if (data.want?.n > 0 && (data.want.tries ?? 0) < 3) return { kind: "want" };
   const full = toApprove().length >= FULL, fresh = !madeToday() && !full && line.find((x) => ready(x) && !x.started && (x.make ?? "") <= today()); if (fresh) return { kind: "make", v: fresh };
   const look = routine("ideas"); if (look) return { kind: "find", id: look.id };
   const own = nextOwn(); if (own) return { kind: "task", t: own };
@@ -26,6 +27,7 @@ export function next() {
 const jobs = {
   plan: ({ id }) => work.start("Team planning meeting", (s) => during(id, () => planning(s)), id),
   find: ({ id }) => work.start("Five new ideas", (s) => during(id, async () => { await findIdeas("", s); await talkOver(s); return `${proposals().length} proposals wait for your decision.`; }), id),
+  want: () => work.start(`${data.want.n} ideas you asked for`, async (s) => { await deliver(s); await talkOver(s); }),
   agree: () => work.start("Choosing what to propose", talkOver),
   task: ({ t }) => work.start(t.name, (s) => doTask(t, s), t.id),
   make: ({ v }) => work.start(v.title, (s) => produce(v, s), v.id),
