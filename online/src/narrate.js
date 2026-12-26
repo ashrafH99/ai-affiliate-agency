@@ -1,10 +1,10 @@
-// Narrated explainer films. The narrator's lines set the timing; pictures, camera and subtitles follow them.
+// Narrated explainer films. One narration sets the timing; pictures, camera and subtitles follow them.
 import { ALL_FORMATS, AudioBufferSource, BlobSource, BufferTarget, CanvasSink, CanvasSource, Input, Mp4OutputFormat, Output } from "mediabunny";
 import { Problem } from "./core.js";
 import { FPS, H, LOOKS, W, at, back, bag, bare, breathe, canMakeVideo, inOut, inspect, loadFont, loadPicture, out, plain, stand } from "./studio.js";
-import { CODEC, canAddVoice, decode, listen, mixdown, shape } from "./voice.js";
+import { CODEC, between, canAddVoice, decode, listen, mixdown, shape } from "./voice.js";
 
-export const LAYOUTS = ["focus", "detail", "compare", "steps", "many"], EFFECTS = ["none", "glow", "flow", "swarm", "arrows"], LONGEST = 14;
+export const LAYOUTS = ["focus", "detail", "compare", "steps", "many"], EFFECTS = ["none", "glow", "flow", "swarm", "arrows"];
 const LEAD = 0.12, GAP = 0.22, TAIL = 1.4, FLOOR = 1240;
 
 /** Splits a line into words with times. Silence inside the recording is skipped, so subtitles wait when the narrator pauses. */
@@ -22,14 +22,14 @@ function wordTimes(say, line, seconds) {
 function groups(words) {
   const gs = [[]]; for (const x of words) { const g = gs.at(-1); if (g.length && (g.length >= 4 || g.at(-1).stop || [...g, x].map((y) => y.w).join(" ").length > 22)) gs.push([x]); else g.push(x); } return gs;
 }
-/** Everything a film needs to know about time. Without recordings the speaking time is estimated. */
-export function direct(scenes, recorded = {}, speed = 1, tone = 0) {
-  const lines = Object.fromEntries(Object.entries(recorded).map(([i, l]) => [i, shape(l, speed, tone)]));
+/** Everything a film needs to know about time. One narration runs through the whole film, and every scene starts when its words do. Without a narration the time is estimated. */
+export function direct(scenes, take, speed = 1, tone = 0) {
+  const line = take && shape(take.line, speed, tone), k = take ? line.duration / take.line.duration : 1, marks = take?.marks.map((m) => m * k);
   let start = 0; const parts = scenes.map((s, i) => {
-    const line = lines[i], seconds = line ? line.duration : (0.35 + 0.4 * plain(s.say).split(" ").length) / speed, len = LEAD + seconds + (i === scenes.length - 1 ? TAIL : GAP);
-    const x = { ...s, start, len, line, groups: groups(wordTimes(s.subtitle || s.say, line, seconds)) }; start += len; return x;
+    const last = i === scenes.length - 1, d = line && between(line, marks[i], last ? line.duration : marks[i + 1]), piece = d && { sampleRate: line.sampleRate, getChannelData: () => d }, seconds = d ? d.length / line.sampleRate : (0.35 + 0.4 * plain(s.say).split(" ").length) / speed;
+    const len = line ? (last ? LEAD + line.duration + TAIL : marks[i + 1]) - start : LEAD + seconds + (last ? TAIL : GAP), x = { ...s, start, len, groups: groups(wordTimes(s.subtitle || s.say, piece, seconds)) }; start += len; return x;
   });
-  return { parts, total: Math.ceil(start * FPS) / FPS };
+  return { parts, line, total: Math.ceil(start * FPS) / FPS };
 }
 
 /* Drawing */
@@ -151,17 +151,17 @@ export async function loadMedia(blob, live) {
   m.seek = async (time) => { const t = Math.max(0, time) % Math.max(0.1, length - 0.04); if (!it || t < last) { await it?.return?.(); it = sink.canvases(0); next = (await it.next()).value; } last = t; while (next && (!m.picture || next.timestamp <= t || !m.fresh)) { m.picture = next.canvas; m.fresh = true; next = (await it.next()).value; } };
   m.close = () => it?.return?.(); await m.seek(0); return m;
 }
-/** The whole soundtrack: every line that exists, over looping music that drops under the voice. */
+/** The whole soundtrack: the narration, over looping music that drops under the voice. */
 async function soundtrack(film, track) {
   const music = await decode(await (await fetch(`music/${track}-30.mp4`)).arrayBuffer());
-  return mixdown(film.total, film.parts.filter((s) => s.line).map((s) => ({ at: s.start + LEAD, end: s.start + LEAD + s.line.duration, line: s.line })), (mix, to) => {
+  return mixdown(film.total, film.line ? [{ at: LEAD, end: LEAD + film.line.duration, line: film.line }] : [], (mix, to) => {
     const fade = 1, every = music.duration - fade; for (let t = 0, n = 0; t < film.total; t += every, n++) { const s = mix.createBufferSource(), g = mix.createGain(); s.buffer = music; if (n) { g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1, t + fade); } g.gain.setValueAtTime(1, t + every); g.gain.linearRampToValueAtTime(0, t + music.duration); s.connect(g).connect(to); s.start(t); }
     to.gain.setValueAtTime(1, Math.max(0, film.total - 0.9)); to.gain.linearRampToValueAtTime(0, film.total);
   });
 }
 /** Plays the real film with its sound on a small canvas, before it is made. `only` plays one scene. */
-export async function preview(canvas, { scenes, lines, pics, media, seed, track, speed, tone, style, only }, onEnd) {
-  await loadFont(); const film = direct(scenes, lines, speed, tone), look = lookOf(seed, style), ctx = canvas.getContext("2d", { alpha: false }), all = Object.assign([...pics], { media }); canvas.width = W / 2; canvas.height = H / 2;
+export async function preview(canvas, { scenes, take, pics, media, seed, track, speed, tone, style, only }, onEnd) {
+  await loadFont(); const film = direct(scenes, take, speed, tone), look = lookOf(seed, style), ctx = canvas.getContext("2d", { alpha: false }), all = Object.assign([...pics], { media }); canvas.width = W / 2; canvas.height = H / 2;
   const from = only == null ? 0 : film.parts[only].start, to = only == null ? film.total : from + film.parts[only].len, full = await soundtrack(film, track), cut = new AudioBuffer({ length: Math.max(1, Math.round((to - from) * full.sampleRate)), numberOfChannels: 2, sampleRate: full.sampleRate });
   for (const c of [0, 1]) cut.copyToChannel(full.getChannelData(c).subarray(Math.round(from * full.sampleRate), Math.round(from * full.sampleRate) + cut.length), c);
   for (const m of Object.values(media)) m.start?.(); const heard = await listen(cut); let on = true; const stop = () => { if (!on) return; on = false; heard.stop(); for (const m of Object.values(media)) m.close?.(); onEnd?.(); };
@@ -169,11 +169,11 @@ export async function preview(canvas, { scenes, lines, pics, media, seed, track,
 }
 
 /** Makes the finished MP4: picture, narrator, and music that drops under the voice. */
-export async function makeFilm({ scenes, lines, pics, media, seed, track, speed, tone, style, onProgress, signal }) {
+export async function makeFilm({ scenes, take, pics, media, seed, track, speed, tone, style, onProgress, signal }) {
   if (!(await canMakeVideo())) throw new Problem("This browser cannot make videos. Open the dashboard in a current Chrome, Edge or Safari on a computer.");
   if (!(await canAddVoice())) throw new Problem("This browser cannot save a voice into a video. Open the dashboard in Chrome or Edge on Windows or Mac.");
   await loadFont();
-  const film = direct(scenes, lines, speed, tone), look = lookOf(seed, style), all = Object.assign([...pics], { media }), canvas = document.createElement("canvas"); canvas.width = W; canvas.height = H; const ctx = canvas.getContext("2d", { alpha: false });
+  const film = direct(scenes, take, speed, tone), look = lookOf(seed, style), all = Object.assign([...pics], { media }), canvas = document.createElement("canvas"); canvas.width = W; canvas.height = H; const ctx = canvas.getContext("2d", { alpha: false });
   const sound = await soundtrack(film, track);
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target: new BufferTarget() }), video = new CanvasSource(canvas, { codec: "avc", bitrate: 5e6, keyFrameInterval: 2 }), audio = new AudioBufferSource({ codec: CODEC, bitrate: 160_000 });
   output.addVideoTrack(video, { frameRate: FPS }); output.addAudioTrack(audio); await output.start(); const frames = Math.round(film.total * FPS); let thumb;

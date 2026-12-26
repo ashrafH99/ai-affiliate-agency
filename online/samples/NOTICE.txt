@@ -1,10 +1,7 @@
-Narrator voices used by this dashboard. All of them are synthetic speech.
+The narrator voices used by this dashboard are synthetic speech.
 
-Malay: Kucing TTS (Elena, Seri, Danial, Omar, Arif) by Suarify, Apache License 2.0. https://huggingface.co/Suarify
-  Its Malay pronunciation word list comes from Wiktionary (WikiPron) and is shared under CC BY-SA 4.0.
-  https://creativecommons.org/licenses/by-sa/4.0/
-English: Paradee-8M v1.3 (Heart, Isabella, Puck, Fable) by Sahil Mahendrakar, distilled from Kokoro-82M by hexgrad, Apache License 2.0.
-  https://huggingface.co/sahilmahendrakar/Paradee-8M-v1.3
-English pronunciation: misaki-js, Copyright 2026 Crealika, a port of misaki by hexgrad, Apache License 2.0, with tokenizer rules from spaCy (MIT, ExplosionAI GmbH).
+Voice: Supertonic 3 by Supertone Inc., BigScience Open RAIL-M License (LICENSE.txt in the folder above, with its use restrictions).
+  https://huggingface.co/Supertone/supertonic-3
+  Model files as packaged by the sherpa-onnx project: https://github.com/k2-fsa/sherpa-onnx
+Malay numbers and prices are written out by a text normaliser from Kucing TTS by Suarify, Apache License 2.0. https://www.apache.org/licenses/LICENSE-2.0
 Speech engine: ONNX Runtime Web, Microsoft, MIT.
-Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0

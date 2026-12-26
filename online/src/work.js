@@ -270,19 +270,19 @@ export async function revise(v, request) {
   const next = { id: crypto.randomUUID(), product: v.product ?? null, productName: v.productName, title: v.title, format: v.format, hook_style: v.hook_style, concept: v.concept, of: root, previous: v.id, request, ...(v.kind && { kind: v.kind, study: v.study, opts: v.opts, topic: v.topic }), art: v.art ?? null, stage: "planned", status: "pending", favourite: false, version, planned_for: v.planned_for, created: Date.now() };
   data.videos.set(next.id, next); await put("videos", next); return next;
 }
-/** Saves the video again with the CEO's voice, as a new version. The one without the voice is kept. */
-export async function voiceOver(v, lines, signal) {
+/** Saves the video again with a narration, as a new version. The one without the voice is kept. */
+export async function voiceOver(v, take, signal) {
   const clean = v.voice ? data.videos.get(v.silent) : v; if (!clean) throw new Problem("The version without a voice was deleted, so a new voice cannot be added to this one.");
   const box = await assets; if (!box) throw new Problem("Finished videos cannot be stored here. Open the dashboard from your own Claude account.");
-  step(`Kavin is adding your voice to "${v.title}"`);
+  step(`Kavin is adding the narration to "${v.title}"`);
   const get = async (url) => { const r = await fetch(url); if (!r.ok) throw new Problem("The video file could not be read. Try again."); return r.blob(); };
-  const file = await addVoice(await get(clean.url ?? `/_blob/${clean.asset}`), clean, lines); if (signal?.aborted) throw { code: "cancelled" };
+  const file = await addVoice(await get(clean.url ?? `/_blob/${clean.asset}`), clean, take); if (signal?.aborted) throw { code: "cancelled" };
   const film = await box.upload(file.blob), thumb = await box.upload(await get(clean.poster ?? `/_blob/${clean.thumb}`)), root = v.of ?? v.id;
   const { url, poster, posted_at, post_url, results, downloaded, decided, request, replies: _, ...same } = clean, now = Date.now();
-  const next = { ...same, id: crypto.randomUUID(), of: root, previous: v.id, silent: clean.id, voice: true, version: 1 + Math.max(...[...data.videos.values()].filter((x) => (x.of ?? x.id) === root).map((x) => x.version)), status: "pending", favourite: false, replies: 0, asset: film.id, thumb: thumb.id, duration: file.duration, size: file.size, created: now, finished: now, error: "" };
+  const next = { ...same, id: crypto.randomUUID(), of: root, previous: v.id, silent: clean.id, voice: true, spoken: [take.by ?? "own"], version: 1 + Math.max(...[...data.videos.values()].filter((x) => (x.of ?? x.id) === root).map((x) => x.version)), status: "pending", favourite: false, replies: 0, asset: film.id, thumb: thumb.id, duration: file.duration, size: file.size, created: now, finished: now, error: "" };
   await put("videos", next); data.videos.set(next.id, next);
   if (v.status === "pending") { v.status = "revision_requested"; await put("videos", v); }
-  log("producer", `Added your voice to "${v.title}"`); return next;
+  log("producer", `Added the narration to "${v.title}"`); return next;
 }
 export async function learn(rows, signal) {
   step("Arjun is studying the results");

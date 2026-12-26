@@ -1,22 +1,20 @@
-// Downloads the free narrator voices into online/voices (not kept in git), checks each file, and does nothing if they are already there.
+// Downloads the free narrator voice into online/voices (not kept in git), checks it, and does nothing if it is already there.
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 
-const dir = new URL("voices/", import.meta.url).pathname, KUCING = "onnx/model_quantized.onnx";
-const FILES = [
-  ["elena", "Suarify/kucing-tts-elena-0.2", "0afa424e065480db7a5634d8a6dcfbf2ad5b4350", KUCING, "613547d8a0e889482583f9fe80d949358fed405912454a02730f2dfd67eef5e3"],
-  ["seri", "Suarify/kucing-tts-seri-0.1", "9ecf447447b0dd2cb9e21ca0164623bb03f7122c", KUCING, "a99d9cd0f521e58b09472dc6467cc6e31ff80743394f5770855b8c7a31c04ecd"],
-  ["danial", "Suarify/kucing-tts-danial-0.1", "15fb880a03c7191de835d689c84448849881d461", KUCING, "341b145174d8c6590a3a17c5232ae8e1040c8431f6d9eb3f219f9416a86b52ab"],
-  ["omar", "Suarify/kucing-tts-omar-0.1", "e0386ddbe466715b4ede88506a1179ec02017cc9", KUCING, "76a6356fd002794465628c3c9e74926600eb7ca54d4183990ba3341beca57413"],
-  ["arif", "Suarify/kucing-tts-arif-0.1", "79980c6c81d0ad1bf5dd5b2398c2a8c0bdb583dd", KUCING, "c03f4d33e64c3e2117988b28f1c8f65c6a11eba0fd6f0f3568cce814627e336c"],
-  ["paradee", "sahilmahendrakar/Paradee-8M-v1.3", "b569f5efb789af5ba643a44af348427242ceb784", "onnx/paradee_int8.onnx", "f68ed87562d040693dd0dd34e99c11b35ca24294e2149b840503bd1f25a2199f"],
-];
-const right = (b, sum) => createHash("sha256").update(b).digest("hex") === sum;
+const dir = new URL("voices/", import.meta.url).pathname, NAME = "sherpa-onnx-supertonic-3-tts-int8-2026-05-11", SUM = "82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427";
+const URL_ = `https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/${NAME}.tar.bz2`;
+/** The dashboard can hold files up to 32 MB, so a larger model is stored in pieces and joined in the browser. */
+const PIECE = 30e6, MODELS = { duration: "duration_predictor", text: "text_encoder", vector: "vector_estimator", vocoder: "vocoder" };
 export async function getVoices() {
-  await mkdir(dir, { recursive: true });
-  await Promise.all(FILES.map(async ([name, repo, commit, path, sum]) => {
-    const file = `${dir}${name}.onnx`; if (right(await readFile(file).catch(() => ""), sum)) return;
-    const r = await fetch(`https://huggingface.co/${repo}/resolve/${commit}/${path}`); if (!r.ok) throw new Error(`The voice ${name} could not be downloaded (${r.status}).`);
-    const b = Buffer.from(await r.arrayBuffer()); if (!right(b, sum)) throw new Error(`The voice ${name} is not the expected file.`); await writeFile(file, b);
-  })); return dir;
+  const home = `${dir}${SUM.slice(0, 12)}/`; if ((await readdir(home).catch(() => [])).length) return home;
+  const work = `${dir}work/`, half = `${dir}half/`; await rm(work, { recursive: true, force: true }); await rm(half, { recursive: true, force: true }); await mkdir(work, { recursive: true }); await mkdir(half);
+  const r = await fetch(URL_); if (!r.ok) throw new Error(`The narrator voice could not be downloaded (${r.status}).`); const b = Buffer.from(await r.arrayBuffer());
+  if (createHash("sha256").update(b).digest("hex") !== SUM) throw new Error("The narrator voice is not the expected file.");
+  await writeFile(`${work}m.tar.bz2`, b); execFileSync("tar", ["xjf", "m.tar.bz2"], { cwd: work });
+  const from = `${work}${NAME}/`, parts = {};
+  for (const [short, long] of Object.entries(MODELS)) { const m = await readFile(`${from}${long}.int8.onnx`), n = Math.ceil(m.length / PIECE); parts[short] = n; for (let i = 0; i < n; i++) await writeFile(`${half}${short}-${i}.onnx`, m.subarray(i * PIECE, (i + 1) * PIECE)); }
+  for (const f of ["voice.bin", "unicode_indexer.bin"]) await writeFile(`${half}${f}`, await readFile(`${from}${f}`));
+  await writeFile(`${half}parts.json`, JSON.stringify(parts)); await rename(half, home); await rm(work, { recursive: true, force: true }); return home;
 }

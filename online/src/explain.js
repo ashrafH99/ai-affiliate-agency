@@ -1,10 +1,10 @@
-// Narrated explainers: research, a spoken story, a storyboard, the narrator's lines, then the film.
+// Narrated explainers: research, a spoken story, a storyboard, one narration, then the film.
 import { checkScript, similarity } from "../../src/lib/compliance";
 import { Problem, assets, canSearch, data, drop, explain, list, log, num, put, rm, store, str } from "./core.js";
-import { NARRATORS, OWN, fitting, speak } from "./narrators.js";
-import { EFFECTS, LAYOUTS, LONGEST, loadMedia, makeFilm } from "./narrate.js";
+import { FIRST, NARRATORS, OWN, fitting, speak } from "./narrators.js";
+import { EFFECTS, LAYOUTS, loadMedia, makeFilm } from "./narrate.js";
 import { loadPicture, readDrawing } from "./studio.js";
-import { packLine, splitRecording, unpackLine } from "./voice.js";
+import { packLine, unpackLine } from "./voice.js";
 import { ask, counted, drawing, facts, job, notify, openSlots, optional, searchWeb, seedOf, step, words } from "./work.js";
 
 export const STYLES = {
@@ -18,12 +18,12 @@ export const DELIVERIES = { conversational: ["Natural and conversational", "like
 export const LANGUAGES = { ms: ["Malaysian Malay", "natural spoken Bahasa Melayu Malaysia", "beg kuning"], en: ["English", "natural spoken English for Malaysians", "the yellow basket"] };
 export const LOOK = { science: ["Glowing science, like your example"], flat: ["Bright and flat"] };
 export const SECONDS = { 30: [6, 8, 52, 82], 45: [8, 10, 84, 120], 60: [9, 13, 116, 162], 90: [13, 18, 175, 238] };
-export const DEFAULT_OPTS = { style: "auto", language: "ms", delivery: "conversational", narrator: "elena", seconds: 45, look: "science", music: null, speed: 1, tone: 0 };
+export const DEFAULT_OPTS = { style: "auto", language: "ms", delivery: "conversational", narrator: FIRST, seconds: 45, look: "science", music: null, speed: 1, tone: 0 };
 export function readOpts(o) {
   const pick = (map, x, d) => (Object.hasOwn(map, x ?? "") ? x : d);
-  return { style: pick(STYLES, o.style, "auto"), language: pick(LANGUAGES, o.language, "ms"), delivery: pick(DELIVERIES, o.delivery, "conversational"), look: pick(LOOK, o.look, "science"), narrator: fitting(o.narrator, pick(LANGUAGES, o.language, "ms")), seconds: Number(pick(SECONDS, String(o.seconds), 45)), music: [0, 1, 2, 3].includes(Number(o.music)) && o.music !== "" && o.music != null ? Number(o.music) : null, speed: num(o.speed, 0.8, 1.25) ?? 1, tone: num(o.tone, -3, 3) ?? 0 };
+  return { style: pick(STYLES, o.style, "auto"), language: pick(LANGUAGES, o.language, "ms"), delivery: pick(DELIVERIES, o.delivery, "conversational"), look: pick(LOOK, o.look, "science"), narrator: fitting(o.narrator), seconds: Number(pick(SECONDS, String(o.seconds), 45)), music: [0, 1, 2, 3].includes(Number(o.music)) && o.music !== "" && o.music != null ? Number(o.music) : null, speed: num(o.speed, 0.8, 1.25) ?? 1, tone: num(o.tone, -3, 3) ?? 0 };
 }
-export const optsOf = (v) => { const o = { ...DEFAULT_OPTS, ...v.opts }; return { ...o, narrator: fitting(o.narrator, o.language) }; };
+export const optsOf = (v) => { const o = { ...DEFAULT_OPTS, ...v.opts }; const narrator = fitting(o.narrator); return narrator === o.narrator ? o : { ...o, narrator, speed: 1, tone: 0 }; };
 export const musicOf = (v) => optsOf(v).music ?? Math.floor(seedOf(v) / 7) % 4;
 
 /* Research */
@@ -66,7 +66,7 @@ const setting = (v) => { const o = optsOf(v), k = v.study, p = data.products.get
 Product: ${v.productName}\nPRODUCT FACTS (the only claims you may make about it):\n${(p ? facts(p) : []).map((f) => `- ${f}`).join("\n") || "- none recorded"}
 Audience: ${k.audience}\nTheir problems: ${k.pains.join("; ")}
 SOURCED FACTS for the explanation:\n${k.facts.map((f) => `- ${f.text}`).join("\n") || "- none. Explain only what everyone can see for themselves, and state no figures."}`; };
-const CRAFT = `- Write for the ear: short sentences, contractions, varied rhythm. Each line leads into the next. No headings, no emoji, no lists read aloud, no sales talk, nothing that sounds like customer service.
+const CRAFT = `- One person reads all the lines aloud in a single take, so together they must flow like one natural talk to a friend. Write for the ear: contractions, short sentences mixed with longer ones, and a comma or question mark wherever a person would pause or lift their voice. Each line leads into the next. No headings, no emoji, no lists read aloud, no sales talk, nothing that sounds like customer service.
 - Never claim or imply that anyone here used or tested the product, and never claim personal experience, testimonials, guarantees, medical effects or urgency. Write every figure in digits, and use only figures from the facts above.
 - Drawings are simple and flat, described in English: objects, places, cutaways, close-ups and simple diagrams, and for the body a simple organ or process diagram. No people, text or logos. A creature or object may have two big expressive cartoon eyes when that makes the story funnier, and it should then return as the same character. Picture 0 is always the real product.
 - "show" lists the picture numbers in a scene. They must show what is being said at that moment. "layout": focus (one picture), detail (a magnifier moves over one picture, good for product close-ups), compare (two pictures, wrong then right), steps (2 or 3 pictures appear one after another, good for demonstrations), many (one picture multiplies).
@@ -122,20 +122,30 @@ export async function footage(v, live) {
 }
 
 /* The narrator */
-/** A saved line counts only while the scene still says the same words. */
-export async function loadLines(v) {
-  const lines = {}; await Promise.all(v.script.scenes.map(async (s, i) => { for (let x = v; x; x = earlier(x)) { const d = await saved(`${x.id}-line-${i}`); if (d) { if (d.say === s.say) try { lines[i] = await unpackLine(d.sound); if (d.by) lines[i].by = d.by; } catch { /* record it again */ } return; } } })); return lines;
+const PIECE = 100_000, spokenText = (v) => v.script.scenes.map((s) => s.say ?? s.text), same = (a, b) => list(a).join("\n") === b.join("\n");
+/** Removes one saved narration with all its pieces. */
+async function clearTake(id, keep = 0) { const d = await saved(id).catch(() => null); if (!d) return; await Promise.all([...Array(d.pieces).keys()].filter((k) => k >= keep).map((k) => drop("art", `${id}-${k}`))); if (!keep) await drop("art", id); }
+/** Old recordings were kept line by line. They become one narration. */
+async function joined(v) {
+  const found = []; for (const [i, s] of v.script.scenes.entries()) { let d; for (let x = v; x && !d; x = earlier(x)) d = await saved(`${x.id}-line-${i}`); if (!d || d.by || d.say !== s.say) return null; found.push(await unpackLine(d.sound)); }
+  const rate = found[0].sampleRate, gap = Math.round(rate * 0.22), marks = []; let n = 0; for (const l of found) { marks.push(n / rate); n += l.length + gap; }
+  const line = new AudioBuffer({ length: n - gap, numberOfChannels: 1, sampleRate: rate }); found.forEach((l, i) => line.copyToChannel(l.getChannelData(0), 0, Math.round(marks[i] * rate))); return { line, marks, says: spokenText(v) };
 }
-export async function saveLine(v, i, line) { await put("art", { id: `${v.id}-line-${i}`, say: v.script.scenes[i].say, sound: await packLine(line), ...(line.by && { by: line.by }) }); }
-/** Lines the AI narrator still has to read: missing ones, and ones another AI narrator read. The CEO's own recordings are kept. */
-export const unread = (v, lines) => { const { narrator } = optsOf(v); return narrator === OWN ? [] : v.script.scenes.map((_, i) => i).filter((i) => !lines[i] || (lines[i].by && lines[i].by !== narrator)); };
-/** The AI narrator reads these scenes. Each line is saved as soon as it is spoken. */
-export async function narrated(v, lines, todo, signal) {
-  const { narrator, delivery } = optsOf(v), name = NARRATORS[narrator].name, texts = v.script.scenes.map((s) => s.say);
-  for (const [k, i] of todo.entries()) { step(`${name} is reading line ${k + 1} of ${todo.length}.${k ? "" : " The first time, the voice takes a little longer to open."}`, k / todo.length); const line = await speak(narrator, texts[i], delivery, i ? LONGEST : 3.2, signal); await saveLine(v, i, line); lines[i] = line; }
-  log("producer", `${name} read ${todo.length} ${todo.length === 1 ? "line" : "lines"} of "${v.title}"`);
+/** The saved narration by the chosen narrator. It counts only while the story still says the same words. */
+export async function loadTake(v) {
+  const { narrator } = optsOf(v), kind = narrator === OWN ? "own" : "voice";
+  for (let x = v; x; x = earlier(x)) { const id = `${x.id}-${kind}`, d = await saved(id); if (!d) continue; if (!same(d.says, spokenText(v)) || (d.by && d.by !== narrator)) return null; const all = await Promise.all([...Array(d.pieces).keys()].map((k) => saved(`${id}-${k}`))); if (all.some((p) => p?.at !== d.at)) return null; return { line: await unpackLine(all.map((p) => p.sound).join("")), marks: d.marks, says: d.says, ...(d.by && { by: d.by }) }; }
+  return narrator === OWN ? joined(v) : null;
 }
-export const splitLines = (v, blob) => splitRecording(blob, v.script.scenes.map((s) => s.say.length), LONGEST);
+export async function saveTake(v, take) {
+  const id = `${v.id}-${take.by ? "voice" : "own"}`, sound = await packLine(take.line), at = Date.now(), pieces = Math.ceil(sound.length / PIECE); await clearTake(id, pieces);
+  for (let k = 0; k < pieces; k++) await put("art", { id: `${id}-${k}`, at, sound: sound.slice(k * PIECE, (k + 1) * PIECE) }); await put("art", { id, at, pieces, says: take.says, marks: take.marks, ...(take.by && { by: take.by }) });
+}
+/** The AI narrator reads the whole video in one go. */
+export async function narrated(v, id, signal) {
+  const { language, delivery } = optsOf(v), title = `${NARRATORS[id].name} is reading the narration. The first time takes longer, because the voice has to open.`; step(title, 0);
+  const take = await speak(id, spokenText(v), language, delivery, signal, (x) => step(title, x)); if (v.kind) await saveTake(v, take); log("producer", `${NARRATORS[id].name} read the narration of "${v.title}"`); return take;
+}
 
 /* The work */
 async function guarded(v, signal, work) {
@@ -171,18 +181,18 @@ ${what === "picture" ? 'Return only JSON: {"picture":"the new drawing, described
   if (what === "picture") { const want = str(r?.picture, 400); if (!want) throw new Problem("Kavin's plan came back incomplete. Try again."); if (v.script.pictures.length >= 24) throw new Problem("This video already has 24 pictures. Start a new version of the narration instead."); v.script.pictures.push(want); try { await pictures(v, signal); } catch (e) { v.script.pictures.pop(); throw e; } s.show = [v.script.pictures.length, ...s.show.slice(1)]; }
   else { const x = readScene({ ...r, part: s.role }, v.script.pictures.length), wrong = claims(v, x.say); if (!x.say || words(x.say) > (i ? 26 : 9)) wrong.push("it is too long or empty"); if (wrong.length) throw new Problem(`The new line did not pass its checks: ${wrong.join("; ")}. Try again.`); all[i] = { ...x, show: x.show.length ? x.show : s.show, ...(s.media && { media: s.media }) }; }
 });
-/** Films the story with the narrator's lines. */
-export async function film(v, lines, signal) {
-  if (v.script.scenes.some((_, i) => !lines[i])) throw new Problem("The narrator needs every line."); const box = await assets; if (!box) throw new Problem("Finished videos cannot be stored here. Open the dashboard from your own Claude account.");
-  const pics = await pictures(v, signal), media = await footage(v, false), o = optsOf(v); step(`Kavin is filming "${v.title}"`, 0); const file = await makeFilm({ scenes: v.script.scenes, lines, pics, media, seed: seedOf(v), track: musicOf(v), speed: o.speed, tone: o.tone, style: o.look, signal, onProgress: (x) => step(job.step, x) });
+/** Films the story to its narration. */
+export async function film(v, take, signal) {
+  if (!take) throw new Problem("This video needs its narration first."); const box = await assets; if (!box) throw new Problem("Finished videos cannot be stored here. Open the dashboard from your own Claude account.");
+  const pics = await pictures(v, signal), media = await footage(v, false), o = optsOf(v); step(`Kavin is filming "${v.title}"`, 0); const file = await makeFilm({ scenes: v.script.scenes, take, pics, media, seed: seedOf(v), track: musicOf(v), speed: o.speed, tone: o.tone, style: o.look, signal, onProgress: (x) => step(job.step, x) });
   step(`Farah is filing "${v.title}"`); const clip = await box.upload(file.blob), thumb = await box.upload(file.thumb), old = earlier(v);
-  Object.assign(v, { stage: "completed", status: "pending", voice: true, spoken: [...new Set(v.script.scenes.map((_, i) => lines[i].by ?? OWN))], asset: clip.id, thumb: thumb.id, cuts: file.cuts, duration: file.duration, size: file.size, width: file.width, height: file.height, finished: Date.now(), failed: false, error: "" }); await put("videos", v);
+  Object.assign(v, { stage: "completed", status: "pending", voice: true, spoken: [take.by ?? OWN], asset: clip.id, thumb: thumb.id, cuts: file.cuts, duration: file.duration, size: file.size, width: file.width, height: file.height, finished: Date.now(), failed: false, error: "" }); await put("videos", v);
   if (old?.stage === "completed" && old.status === "pending") { old.status = "revision_requested"; await put("videos", old); }
   log("producer", `Finished the narrated video "${v.title}" (${file.duration}s)`); log("content", `Filed "${v.title}" in the Video Bank for your decision`); return v;
 }
-/** Clears the drawings, lines and footage of a deleted film, unless another version still uses them. */
+/** Clears the drawings, narration and footage of a deleted film, unless another version still uses them. */
 export async function tidy(v) {
   if (!v.kind || !v.script || [...data.videos.values()].some((x) => x.previous === v.id)) return; const box = await assets, used = new Set([...data.videos.values()].filter((x) => x !== v && x.kind).flatMap((x) => list(x.script?.scenes).map((s) => s.media?.id)));
-  await Promise.all([...Array(v.script.pictures.length + 1).keys()].map((n) => drop("art", `${v.id}-${n}`)).concat(v.script.scenes.map((s, i) => drop("art", `${v.id}-line-${i}`))).map((x) => x.catch(() => {})));
+  await Promise.all([...Array(v.script.pictures.length + 1).keys()].map((n) => drop("art", `${v.id}-${n}`)).concat(v.script.scenes.map((s, i) => drop("art", `${v.id}-line-${i}`)), ["voice", "own"].map((k) => clearTake(`${v.id}-${k}`))).map((x) => x.catch(() => {})));
   for (const s of v.script.scenes) if (s.media && !used.has(s.media.id)) await box?.delete(s.media.id).catch(() => {});
 }

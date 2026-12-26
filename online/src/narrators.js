@@ -1,34 +1,34 @@
-// The free AI narrators. Their speech is made in this browser by speaker.js.
+// The free AI narrator, Supertonic 3. The whole narration is read as one piece, in this browser, by speaker.js.
 import { Problem } from "./core.js";
-import { clean, decode, listen, shape } from "./voice.js";
+import { clean, decode, listen, marksOf } from "./voice.js";
 
-export const NARRATORS = {
-  elena: { name: "Elena", sex: "female", language: "ms", about: "calm and clear", file: "elena", lang: "ms" }, seri: { name: "Seri", sex: "female", language: "ms", about: "soft", file: "seri", lang: "ms" },
-  omar: { name: "Omar", sex: "male", language: "ms", about: "deep", file: "omar", lang: "ms" }, arif: { name: "Arif", sex: "male", language: "ms", about: "deep", file: "arif", lang: "ms" }, danial: { name: "Danial", sex: "male", language: "ms", about: "high", file: "danial", lang: "ms" },
-  heart: { name: "Heart", sex: "female", language: "en", about: "American", file: "paradee", lang: "us", index: 0 }, isabella: { name: "Isabella", sex: "female", language: "en", about: "British", file: "paradee", lang: "gb", index: 1 },
-  puck: { name: "Puck", sex: "male", language: "en", about: "American", file: "paradee", lang: "us", index: 2 }, fable: { name: "Fable", sex: "male", language: "en", about: "British", file: "paradee", lang: "gb", index: 3 },
-};
-export const OWN = "own";
-/** The narrators for one language, for a menu. */
-export const choices = (language) => ({ ...Object.fromEntries(Object.entries(NARRATORS).filter(([, n]) => n.language === language).map(([k, n]) => [k, [`${n.name}, ${n.sex}, ${n.about}`]])), [OWN]: ["My own recording"] });
-/** The chosen narrator, or the first that speaks the language. */
-export const fitting = (id, language) => (id === OWN || (Object.hasOwn(NARRATORS, id ?? "") && NARRATORS[id].language === language) ? id : Object.keys(choices(language))[0]);
-const PACE = { conversational: [1, 0.16], documentary: [0.94, 0.3], enthusiastic: [1.08, 0.1], calm: [0.92, 0.28] };
+export const NARRATORS = Object.fromEntries([...Array(10).keys()].map((index) => [`v${index}`, { name: `Voice ${index}`, sex: index < 5 ? "female" : "male", index }]));
+export const OWN = "own", FIRST = "v1";
+/** The narrators, for a menu. */
+export const choices = () => ({ ...Object.fromEntries([FIRST, ...Object.keys(NARRATORS).filter((k) => k !== FIRST)].map((k) => [k, [`${NARRATORS[k].name}, ${NARRATORS[k].sex}`]])), [OWN]: ["My own recording"] });
+/** The chosen narrator, or the first one. */
+export const fitting = (id) => (id === OWN || Object.hasOwn(NARRATORS, id ?? "") ? id : FIRST);
+const PACE = { conversational: [1, 0.25], documentary: [0.95, 0.35], enthusiastic: [1.06, 0.18], calm: [0.93, 0.35] }, RATE = 44100, PIECE = 280;
 
-let worker, count = 0; const waiting = new Map();
-const lost = () => { for (const w of waiting.values()) w.no(new Problem("The AI narrator could not start in this browser. Use Chrome or Edge on a computer, or record the lines yourself.")); waiting.clear(); worker?.terminate(); worker = null; };
+let team = [], count = 0; const waiting = new Map();
+const lost = () => { for (const w of waiting.values()) w.no(new Problem("The AI narrator could not start in this browser. Use Chrome or Edge on a computer, or use your own recording.")); waiting.clear(); team.forEach((w) => w.terminate()); team = []; };
+/** A computer with memory to spare reads two parts at once. */
 function start() {
-  if (worker) return worker; worker = new Worker(new URL("speaker.js", document.baseURI), { type: "module" }); worker.onerror = lost;
-  worker.onmessage = ({ data }) => { const w = waiting.get(data.n); waiting.delete(data.n); if (data.error) { console.error("narrator:", data.error); w?.no(new Problem("The AI narrator could not read this line. Try again, or record it yourself.")); } else w?.yes(data.sound); };
-  return worker;
+  if (team.length) return; const n = (navigator.deviceMemory ?? 0) >= 8 && navigator.hardwareConcurrency >= 4 ? 2 : 1;
+  team = Array.from({ length: n }, () => { const w = new Worker(new URL("speaker.js", document.baseURI), { type: "module" }); w.onerror = lost; w.onmessage = ({ data }) => {
+    const x = waiting.get(data.n); if (data.share != null) return x?.share(data.share); waiting.delete(data.n);
+    if (data.error) { console.error("narrator:", data.error); x?.no(new Problem("The AI narrator could not read this narration. Try again, or use your own recording.")); } else x?.yes(data.sound); }; return w; });
 }
-/** One spoken line, ready for the film. `longest` keeps an opening line short by reading it a little faster. */
-export async function speak(id, text, delivery, longest, signal) {
-  const { file, lang, index } = NARRATORS[id], [speed, pause] = PACE[delivery] ?? PACE.conversational, n = ++count;
-  const sound = await new Promise((yes, no) => {
-    const stop = () => { waiting.delete(n); no({ code: "cancelled" }); }; if (signal?.aborted) return stop(); signal?.addEventListener("abort", stop, { once: true }); waiting.set(n, { yes, no });
-    try { start().postMessage({ n, file, lang, index, text, speed, pause }); } catch { lost(); }
-  });
-  let line = clean(sound, 24000, 60); if (line.duration > longest) line = shape(line, Math.min(1.25, line.duration / longest)); line.by = id; return line;
+const ended = (t) => (/[.!?…,;:]$/.test(t) ? t : `${t}.`);
+/** Reads every line as one flowing narration. The voice speaks several sentences in one breath, so its tone carries on from line to line. */
+export async function speak(id, says, language, delivery, signal, onShare) {
+  const [speed, pause] = PACE[delivery] ?? PACE.conversational, parts = [[]]; let size = 0; for (const t of says.map(ended)) { if (size && size + t.length > PIECE) { parts.push([]); size = 0; } parts.at(-1).push(t); size += t.length + 1; }
+  const shares = parts.map(() => 0), mine = []; let stop; const halt = new Promise((_, no) => { stop = () => { mine.forEach((n) => waiting.delete(n)); lost(); no({ code: "cancelled" }); }; }); halt.catch(() => {}); if (signal?.aborted) { stop(); return halt; } signal?.addEventListener("abort", stop, { once: true });
+  let sounds; try {
+    sounds = await Promise.race([halt, Promise.all(parts.map((p, i) => new Promise((yes, no) => { const n = ++count; mine.push(n); waiting.set(n, { yes, no, share: (x) => { shares[i] = x; onShare?.(shares.reduce((a, b) => a + b, 0) / parts.length); } }); try { start(); team[i % team.length].postMessage({ n, index: NARRATORS[id].index, language, text: p.join(" "), speed }); } catch { lost(); } })))]);
+  } finally { signal?.removeEventListener("abort", stop); }
+  const gap = Math.round(pause * RATE), all = new Float32Array(sounds.reduce((n, s) => n + s.length + gap, -gap)), marks = []; let o = 0;
+  sounds.forEach((s, i) => { all.set(s, o); marks.push(...marksOf(s, RATE, parts[i].map((t) => t.length)).map((m) => m + o / RATE)); o += s.length + gap; });
+  const line = clean(all, RATE, Infinity); return { line, marks: marks.map((m, i) => (i ? Math.max(0, m - line.cut) : 0)), by: id, says };
 }
-export async function sample(id) { const r = await fetch(`voices/samples/${id}.wav`); if (!r.ok) throw new Problem("The sample could not be played."); return listen(await decode(await r.arrayBuffer())); }
+export async function sample(id, language) { const r = await fetch(`voices/samples/${id}-${language}.wav`); if (!r.ok) throw new Problem("The sample could not be played."); return listen(await decode(await r.arrayBuffer())); }
