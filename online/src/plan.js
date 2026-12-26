@@ -55,7 +55,7 @@ export const proposals = () => facts().filter((v) => v.stage === "idea" && v.pro
 const open = (t) => !["done", "dropped"].includes(t.status);
 /** Puts the schedule in order before the team works: missing tasks, days that have passed, clashes. */
 export async function ensure() {
-  for (const v of facts()) if (["approved", "completed"].includes(v.stage) && !v.make && v.stage === "approved") { reserve(v); await put("videos", v); }
+  for (const v of queue()) if (!v.make) { reserve(v); await put("videos", v); }
   for (const v of queue()) if (v.target && v.target < today()) { const was = v.target; v.target = freeDay(plus(today(), 1), v); await put("videos", v); log("analyst", `Moved the publishing day of "${v.title}" from ${was} to ${v.target}, because the video is not finished yet`, true, { kind: "slot", target: `video-${v.id}` }); }
   for (const v of facts()) if (v.stage !== "idea" ? ["approved", "completed"].includes(v.stage) || all().some((t) => t.video === v.id && open(t)) : v.proposal) await syncVideo(v);
   for (const k of Object.keys(ROUTINE)) { for (let i = 0; i < 4; i++) { const day = plus(today(), i), id = `${k}-${day}`; if (!data.tasks.has(id)) await upsert(id, { ...ROUTINE[k], routine: k, start: at(day, HOURS[k]), due: at(day, "22:00"), status: "scheduled", last: null }); }
@@ -69,7 +69,7 @@ export async function ensure() {
 /** One task as the schedule shows it, whichever part of the studio made it. */
 const KIND = { facts: "research", swap: "research", text: "script", hook: "script", posting: "script", idea: "production", picture: "production", voice: "production", editing: "production", measured: "production" }, BY = { researcher: "research", analyst: "discussion", copywriter: "script", creative: "production", producer: "production", content: "review", ceo: "review" };
 export function view(t) {
-  const v = data.videos.get(t.video), key = t.own ? t.id : t.video || t.id, on = live(key), w = on ? (other.id === key ? other : job) : null; let status = t.status === "open" ? (v ? "pending" : "approved") : t.status, blocker = t.error || "";
+  const v = data.videos.get(t.video), key = t.own ? t.id : t.video || t.id, on = live(key), w = on ? (other.id === key ? other : job) : null; let status = t.status === "open" ? (!v ? "approved" : v.stage === "approved" ? "revision" : "pending") : t.status, blocker = t.error || "";
   if (!on && ["doing", "review"].includes(status) && t.to !== "ceo") { blocker ||= t.kind ? "" : "It was interrupted. The team goes on from the last finished step."; status = t.kind ? "revision" : "scheduled"; }
   if (v?.stage === "approved" && open(t) && t.stage && v.waits) blocker = "Waiting for your choice of voice."; else if (v?.paused && open(t) && t.stage) blocker = "You stopped this video."; else if (t.stage && v?.retry > Date.now() && ["failed", "revision"].includes(status)) blocker = `${blocker || v.failed || ""} Tried again after ${when(v.retry)}.`.trim(); else if (t.id?.endsWith("-publish") && open(t) && !v?.ok) blocker = v?.stage === "completed" && v.qc?.approved ? "It needs your approval first." : "The video is not finished yet.";
   const start = (["doing", "review", "done"].includes(status) && (t.began || (t.kind && t.at))) || t.start || t.at; return { ...t, status, blocker, v, now: on && ["doing", "review"].includes(status) ? { step: w.step, progress: w.progress } : null, name: t.name || (t.text.length > 80 ? `${t.text.slice(0, 77)}…` : t.text), cat: t.cat ?? KIND[t.kind] ?? BY[t.to] ?? "review", start, due: t.due ?? null, priority: t.priority ?? "normal", with: list(t.with), last: t.last ?? (list(t.notes).at(-1) ? { text: t.notes.at(-1).text, at: t.notes.at(-1).at } : null), late: open(t) && t.due && t.due < Date.now() && status !== "pending" ? true : Boolean(open(t) && t.due && t.due < Date.now()) };
@@ -85,7 +85,7 @@ export function conflicts() {
   for (const v of completed()) if (v.ok && !v.published && v.slot < today()) out.push(`"${v.title}" was planned for ${nice(v.slot)} and is not marked as published.`);
   return out;
 }
-export const needsYou = () => ({ ideas: proposals(), videos: toApprove(), tasks: views().filter((t) => t.own && t.status === "pending") });
+export const needsYou = () => ({ ideas: proposals(), videos: toApprove(), tasks: views().filter((t) => t.to !== "ceo" && t.status === "pending") });
 export function health() {
   const vs = views(), late = vs.filter((t) => t.late), failed = vs.filter((t) => t.status === "failed"), clash = conflicts(), stuck = vs.filter((t) => t.blocker && t.stage && t.status !== "done" && t.v?.held); const why = [...clash, ...(late.length ? [`${late.length} ${late.length === 1 ? "task is" : "tasks are"} overdue.`] : []), ...(failed.length ? [`${failed.length} ${failed.length === 1 ? "task has" : "tasks have"} failed and will be tried again.`] : []), ...(stuck.length ? [`Farah has not approved "${stuck[0].v.title}" yet.`] : [])]; return { ok: !why.length, why: [...new Set(why)] };
 }
