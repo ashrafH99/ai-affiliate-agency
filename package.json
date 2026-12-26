@@ -48,6 +48,8 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "mediabunny": "1.66.8",
+    "misaki-js": "0.2.0",
+    "onnxruntime-web": "1.31.1",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"

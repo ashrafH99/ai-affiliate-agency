@@ -1,6 +1,7 @@
 // Narrated explainers: research, a spoken story, a storyboard, the narrator's lines, then the film.
 import { checkScript, similarity } from "../../src/lib/compliance";
 import { Problem, assets, canSearch, data, drop, explain, list, log, num, put, rm, store, str } from "./core.js";
+import { NARRATORS, OWN, fitting, speak } from "./narrators.js";
 import { EFFECTS, LAYOUTS, LONGEST, loadMedia, makeFilm } from "./narrate.js";
 import { loadPicture, readDrawing } from "./studio.js";
 import { packLine, splitRecording, unpackLine } from "./voice.js";
@@ -17,12 +18,12 @@ export const DELIVERIES = { conversational: ["Natural and conversational", "like
 export const LANGUAGES = { ms: ["Malaysian Malay", "natural spoken Bahasa Melayu Malaysia", "beg kuning"], en: ["English", "natural spoken English for Malaysians", "the yellow basket"] };
 export const LOOK = { science: ["Glowing science, like your example"], flat: ["Bright and flat"] };
 export const SECONDS = { 30: [6, 8, 52, 82], 45: [8, 10, 84, 120], 60: [9, 13, 116, 162], 90: [13, 18, 175, 238] };
-export const DEFAULT_OPTS = { style: "auto", language: "ms", delivery: "conversational", voice: "female", seconds: 45, look: "science", music: null, speed: 1, tone: 0 };
+export const DEFAULT_OPTS = { style: "auto", language: "ms", delivery: "conversational", narrator: "elena", seconds: 45, look: "science", music: null, speed: 1, tone: 0 };
 export function readOpts(o) {
   const pick = (map, x, d) => (Object.hasOwn(map, x ?? "") ? x : d);
-  return { style: pick(STYLES, o.style, "auto"), language: pick(LANGUAGES, o.language, "ms"), delivery: pick(DELIVERIES, o.delivery, "conversational"), look: pick(LOOK, o.look, "science"), voice: o.voice === "male" ? "male" : "female", seconds: Number(pick(SECONDS, String(o.seconds), 45)), music: [0, 1, 2, 3].includes(Number(o.music)) && o.music !== "" && o.music != null ? Number(o.music) : null, speed: num(o.speed, 0.8, 1.25) ?? 1, tone: num(o.tone, -3, 3) ?? 0 };
+  return { style: pick(STYLES, o.style, "auto"), language: pick(LANGUAGES, o.language, "ms"), delivery: pick(DELIVERIES, o.delivery, "conversational"), look: pick(LOOK, o.look, "science"), narrator: fitting(o.narrator, pick(LANGUAGES, o.language, "ms")), seconds: Number(pick(SECONDS, String(o.seconds), 45)), music: [0, 1, 2, 3].includes(Number(o.music)) && o.music !== "" && o.music != null ? Number(o.music) : null, speed: num(o.speed, 0.8, 1.25) ?? 1, tone: num(o.tone, -3, 3) ?? 0 };
 }
-export const optsOf = (v) => ({ ...DEFAULT_OPTS, ...v.opts });
+export const optsOf = (v) => { const o = { ...DEFAULT_OPTS, ...v.opts }; return { ...o, narrator: fitting(o.narrator, o.language) }; };
 export const musicOf = (v) => optsOf(v).music ?? Math.floor(seedOf(v) / 7) % 4;
 
 /* Research */
@@ -123,9 +124,17 @@ export async function footage(v, live) {
 /* The narrator */
 /** A saved line counts only while the scene still says the same words. */
 export async function loadLines(v) {
-  const lines = {}; await Promise.all(v.script.scenes.map(async (s, i) => { for (let x = v; x; x = earlier(x)) { const d = await saved(`${x.id}-line-${i}`); if (d) { if (d.say === s.say) try { lines[i] = await unpackLine(d.sound); } catch { /* record it again */ } return; } } })); return lines;
+  const lines = {}; await Promise.all(v.script.scenes.map(async (s, i) => { for (let x = v; x; x = earlier(x)) { const d = await saved(`${x.id}-line-${i}`); if (d) { if (d.say === s.say) try { lines[i] = await unpackLine(d.sound); if (d.by) lines[i].by = d.by; } catch { /* record it again */ } return; } } })); return lines;
 }
-export async function saveLine(v, i, line) { await put("art", { id: `${v.id}-line-${i}`, say: v.script.scenes[i].say, sound: await packLine(line) }); }
+export async function saveLine(v, i, line) { await put("art", { id: `${v.id}-line-${i}`, say: v.script.scenes[i].say, sound: await packLine(line), ...(line.by && { by: line.by }) }); }
+/** Lines the AI narrator still has to read: missing ones, and ones another AI narrator read. The CEO's own recordings are kept. */
+export const unread = (v, lines) => { const { narrator } = optsOf(v); return narrator === OWN ? [] : v.script.scenes.map((_, i) => i).filter((i) => !lines[i] || (lines[i].by && lines[i].by !== narrator)); };
+/** The AI narrator reads these scenes. Each line is saved as soon as it is spoken. */
+export async function narrated(v, lines, todo, signal) {
+  const { narrator, delivery } = optsOf(v), name = NARRATORS[narrator].name, texts = v.script.scenes.map((s) => s.say);
+  for (const [k, i] of todo.entries()) { step(`${name} is reading line ${k + 1} of ${todo.length}.${k ? "" : " The first time, the voice takes a little longer to open."}`, k / todo.length); const line = await speak(narrator, texts[i], delivery, i ? LONGEST : 3.2, signal); await saveLine(v, i, line); lines[i] = line; }
+  log("producer", `${name} read ${todo.length} ${todo.length === 1 ? "line" : "lines"} of "${v.title}"`);
+}
 export const splitLines = (v, blob) => splitRecording(blob, v.script.scenes.map((s) => s.say.length), LONGEST);
 
 /* The work */
@@ -167,7 +176,7 @@ export async function film(v, lines, signal) {
   if (v.script.scenes.some((_, i) => !lines[i])) throw new Problem("The narrator needs every line."); const box = await assets; if (!box) throw new Problem("Finished videos cannot be stored here. Open the dashboard from your own Claude account.");
   const pics = await pictures(v, signal), media = await footage(v, false), o = optsOf(v); step(`Kavin is filming "${v.title}"`, 0); const file = await makeFilm({ scenes: v.script.scenes, lines, pics, media, seed: seedOf(v), track: musicOf(v), speed: o.speed, tone: o.tone, style: o.look, signal, onProgress: (x) => step(job.step, x) });
   step(`Farah is filing "${v.title}"`); const clip = await box.upload(file.blob), thumb = await box.upload(file.thumb), old = earlier(v);
-  Object.assign(v, { stage: "completed", status: "pending", voice: true, asset: clip.id, thumb: thumb.id, cuts: file.cuts, duration: file.duration, size: file.size, width: file.width, height: file.height, finished: Date.now(), failed: false, error: "" }); await put("videos", v);
+  Object.assign(v, { stage: "completed", status: "pending", voice: true, spoken: [...new Set(v.script.scenes.map((_, i) => lines[i].by ?? OWN))], asset: clip.id, thumb: thumb.id, cuts: file.cuts, duration: file.duration, size: file.size, width: file.width, height: file.height, finished: Date.now(), failed: false, error: "" }); await put("videos", v);
   if (old?.stage === "completed" && old.status === "pending") { old.status = "revision_requested"; await put("videos", old); }
   log("producer", `Finished the narrated video "${v.title}" (${file.duration}s)`); log("content", `Filed "${v.title}" in the Video Bank for your decision`); return v;
 }

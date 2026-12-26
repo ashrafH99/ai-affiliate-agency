@@ -21,7 +21,7 @@ export async function readLine(blob, longest) {
   for (let c = 0; c < raw.numberOfChannels; c++) { const d = raw.getChannelData(c); for (let i = 0; i < n; i++) mono[i] += d[i] / raw.numberOfChannels; }
   return clean(mono, raw.sampleRate, longest);
 }
-function clean(mono, rate, longest) {
+export function clean(mono, rate, longest) {
   const n = mono.length, step = Math.round(rate / 50), loud = [];
   for (let i = 0; i + step <= n; i += step) { let s = 0; for (let j = i; j < i + step; j++) s += mono[j] ** 2; loud.push(Math.sqrt(s / step)); }
   const top = loud.reduce((a, b) => Math.max(a, b), 0), floor = Math.max(0.004, top * 0.06), first = loud.findIndex((x) => x > floor), last = loud.findLastIndex((x) => x > floor);
