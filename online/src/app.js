@@ -177,6 +177,15 @@ function render(force) {
   if (moved) { scrollTo(0, 0); $$("header details").forEach((d) => (d.open = false)); }
   if (chatId()) { chatting.markRead(chatId()); nav(); bottom(); } if ($("#checks")) checks();
 }
+/* Phone keyboards. A box focused by a script may have no keyboard, and tapping it again does nothing, so the next tap focuses it afresh. */
+const touch = () => matchMedia("(pointer:coarse)").matches; let scripted = false;
+const typeHere = () => { const t = $(".wt textarea"); if (t && document.activeElement !== t) { t.focus(); scripted = true; } };
+/* Buttons beside the message box never take the focus from it, so the keyboard stays open. */
+document.addEventListener("mousedown", (e) => { if (e.target.closest?.(".wt button") && document.activeElement?.matches(".wt textarea")) e.preventDefault(); });
+document.addEventListener("click", (e) => { const f = e.target.closest?.(".wt form"), t = f && $("textarea", f); if (!t || (e.target !== t && e.target !== f)) return; if (e.target === t && scripted && touch()) t.blur(); scripted = false; if (document.activeElement !== t) t.focus(); });
+document.addEventListener("input", () => { scripted = false; });
+document.addEventListener("focusin", (e) => { if (touch() && e.target.matches?.(".wt textarea")) setTimeout(() => { if (!e.target.isConnected) return; e.target.form.scrollIntoView({ block: "end" }); if (low) bottom(); }, 350); });
+visualViewport?.addEventListener("resize", () => { const v = visualViewport, open = touch() && v.scale < 1.05 && innerHeight - v.height > 100; document.documentElement.style.setProperty("--vh", open ? `${v.height}px` : "100dvh"); if (open && chatId()) scrollTo(0, 0); if (chatId() && low) bottom(); });
 let low = true;
 const bottom = () => { const f = $("#feed"); if (f) f.scrollTop = f.scrollHeight; low = true; };
 /* A picture gets its height only once it loads, so a chat that was at the end stays at the end. */
@@ -254,11 +263,11 @@ async "voice-make"(d) {
   async done(d, f, el) { const x = data.decisions.get(d.id); x.actions[Number(d.i)].done = el.checked; await put("decisions", x); render(true); },
   async "decision-del"(d, f, el) { if (el.dataset.sure !== "1") { el.dataset.sure = "1"; el.textContent = "Press again to delete"; return; } await drop("decisions", d.id); render(true); },
   "chat-retry": (d) => chatting.reply(d.id),
-  "chat-send": (d, f, el) => { const t = str(f.get("text"), 4000); if (chatting.preparing(d.id)) return say("One moment, the picture is still opening."); if (!t && !chatting.hasPictures(d.id)) return; el.reset(); $("textarea", el).style.height = ""; delete drafts[`${location.hash}|msg-${d.id}`]; $("textarea", el).focus(); return chatting.send(d.id, t); },
+  "chat-send": (d, f, el) => { const t = str(f.get("text"), 4000); if (chatting.preparing(d.id)) return say("One moment, the picture is still opening."); if (!t && !chatting.hasPictures(d.id)) return; el.reset(); $("textarea", el).style.height = ""; delete drafts[`${location.hash}|msg-${d.id}`]; if (!touch()) typeHere(); return chatting.send(d.id, t); },
   attach: (d, f, el) => { const files = [...el.files]; el.value = ""; return chatting.attach(d.id, files); },
   detach: (d) => chatting.detach(d.id, d.key),
-  quote: (d) => { chatting.quote(chatId(), d.id); $("#feed").querySelectorAll(".sel").forEach((x) => x.classList.remove("sel")); $(".wt textarea").focus(); },
-  unquote: (d) => { chatting.quote(d.id, null); $(".wt textarea").focus(); },
+  quote: (d) => { chatting.quote(chatId(), d.id); $("#feed").querySelectorAll(".sel").forEach((x) => x.classList.remove("sel")); typeHere(); },
+  unquote: (d) => { chatting.quote(d.id, null); typeHere(); },
   jump: (d) => { const m = document.getElementById(`m-${d.id}`); if (!m) return; m.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); m.classList.remove("hit"); void m.offsetWidth; m.classList.add("hit"); setTimeout(() => m.classList.remove("hit"), 2000); },
   resend: (d) => chatting.deliver(chatId(), d.id), unsend: (d) => chatting.discard(chatId(), d.id),
   look: (d) => { const box = $("#look"); $("img", box).src = d.src; $("img", box).alt = d.name; $("p", box).textContent = d.name; box.showModal(); },
