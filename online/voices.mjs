@@ -1,6 +1,7 @@
 // Downloads the free narrator voice into online/voices (not kept in git), checks it, and does nothing if it is already there.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { gunzipSync } from "node:zlib";
 import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 
 const dir = new URL("voices/", import.meta.url).pathname, NAME = "sherpa-onnx-supertonic-3-tts-int8-2026-05-11", SUM = "82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427";
@@ -20,9 +21,9 @@ export async function getVoices() {
 }
 
 /** The free speech recogniser the staff use to hear what a video says: OpenAI's Whisper, tiny and English only. */
-const EAR = "https://huggingface.co/Xenova/whisper-tiny.en/resolve/79fb389fc764e7c395bd330e9531d9d32ada7049/", EARS = [["encoder.onnx", "onnx/encoder_model_quantized.onnx", "8cc3c6f8563d1b3fbd2c5af9f64c2bed8b020bc593c402d1ef53b9f08fbf1b90"], ["decoder.onnx", "onnx/decoder_model_merged_quantized.onnx", "dbb2e063b7fbc41d9803b9698f93ecb035c50cbb3fb87b56cb131e4a5eb99059"], ["vocab.json", "vocab.json", "f6bd25a65e4e63ca31360e9fb11c7e4f9a391a78385d640acd814092dd6eee4f"]];
+const EARS = [["encoder.onnx", "8cc3c6f8563d1b3fbd2c5af9f64c2bed8b020bc593c402d1ef53b9f08fbf1b90"], ["decoder.onnx", "dbb2e063b7fbc41d9803b9698f93ecb035c50cbb3fb87b56cb131e4a5eb99059"], ["vocab.json", "f6bd25a65e4e63ca31360e9fb11c7e4f9a391a78385d640acd814092dd6eee4f"]];
 export async function getEar() {
   const home = `${dir}ear/`; await mkdir(home, { recursive: true });
-  for (const [name, path, sum] of EARS) { if (await readFile(home + name).then((b) => createHash("sha256").update(b).digest("hex") === sum, () => false)) continue; const r = await fetch(EAR + path); if (!r.ok) throw new Error(`The speech recogniser could not be downloaded (${r.status}).`); const b = Buffer.from(await r.arrayBuffer()); if (createHash("sha256").update(b).digest("hex") !== sum) throw new Error("The speech recogniser is not the expected file."); await writeFile(home + name, b); }
+  for (const [name, sum] of EARS) { if (await readFile(home + name).then((b) => createHash("sha256").update(b).digest("hex") === sum, () => false)) continue; const b = gunzipSync(await readFile(new URL(`vendor/ear/${name}.gz`, import.meta.url))); if (createHash("sha256").update(b).digest("hex") !== sum) throw new Error("The speech recogniser is not the expected file."); await writeFile(home + name, b); }
   return home;
 }

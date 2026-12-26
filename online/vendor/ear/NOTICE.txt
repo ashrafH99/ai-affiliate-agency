@@ -1,0 +1,2 @@
+Whisper tiny.en by OpenAI, MIT License, in the ONNX form of huggingface.co/Xenova/whisper-tiny.en (revision 79fb389f).
+Kept here, compressed without any loss, so that a build does not depend on a download. voices.mjs checks each file.
