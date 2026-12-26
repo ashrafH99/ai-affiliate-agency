@@ -69,7 +69,7 @@ export const canSearch = async () => Boolean((await (await ai)?.limits().catch((
 
 /* Saved data. Every item is its own document, kept in memory while the page is open. */
 export const DEFAULTS = { topics: "", avoid: "", rules: "", voice: "v1", delivery: "conversational", music: null, auto: true, asked: "", askVoice: false, postAt: "19:00", askIdea: true, pins: [] };
-export const data = { ready: false, offline: false, settings: { ...DEFAULTS }, videos: new Map(), chats: new Map(), meetings: new Map(), decisions: new Map(), reviews: new Map(), tasks: new Map(), activity: [], cloud: null, plans: null };
+export const data = { ready: false, offline: false, settings: { ...DEFAULTS }, videos: new Map(), chats: new Map(), meetings: new Map(), decisions: new Map(), reviews: new Map(), tasks: new Map(), activity: [], cloud: null, plans: null, bin: new Map() };
 const pending = new Map();
 /** Saves one document. Writes to the same document wait for each other. `mix` joins it with what is stored, for documents that two places write to. */
 export async function put(col, doc, mix) {
@@ -116,6 +116,7 @@ export async function load() {
     const [s, lids, videos, chats, meetings, decisions, activity] = await Promise.all([db.doc("settings/main").get(), db.doc("videos/lids").get(), all("videos"), all("chats"), all("meetings"), all("decisions"), db.collection("activity").orderBy("at", "desc").limit(300).get()]);
     for (const c of ["reviews", "tasks"]) for (const d of await all(c).catch(() => [])) if (d.id) data[c].set(d.id, d);
     for (const k of ["plans", "cloud"]) { const d = await db.doc(`settings/${k}`).get().catch(() => null); if (d?.exists) data[k] = structuredClone(d.data()); }
+    for (const b of await all("settings").catch(() => [])) if (b.id.startsWith("bin-") && b.video?.id) data.bin.set(b.video.id, b);
     if (s.exists) data.settings = { ...DEFAULTS, ...structuredClone(s.data()) };
     for (const v of videos) if (v.id && v.id !== "lids" && v.title) data.videos.set(v.id, v);
     for (const v of MINE) data.videos.set(v.id, { ...data.videos.get(v.id), ...v });
