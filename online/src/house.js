@@ -33,5 +33,12 @@ export const STANDARD = [
   ["Honesty", "Every fact has a source and a second check. Figures match the source exactly or are rounded openly. The ending says the voice is AI-generated."],
 ];
 export const STANDARD_TEXT = `THE PRODUCTION STANDARD, measured on the CEO's own five videos. It is the minimum, not a suggestion:\n${STANDARD.map(([k, t]) => `- ${k}: ${t}`).join("\n")}`;
+/** What a picture can be here. Learned from the CEO's five videos, and from briefs that nobody could draw. */
+export const PICTURE_TEXT = `PICTURES are flat cartoon illustrations built from simple shapes, seen for ten seconds on a phone. In the CEO's videos each shows ONE big subject anyone recognises at once: a red sun over a sea of islands, a Komodo dragon on sand, a golden Buddha, a set of scales with a bat on one side. So:
+- One large main subject in a simple setting, and at most two smaller things. It fills about half of the picture.
+- Prefer animals, objects, buildings and landscapes. At most three people, standing or sitting and facing us, never doing fine work with their hands. A crowd is a row of the same simple figure.
+- Seen straight on or from the side. No view over a shoulder, through a doorway or in close-up, no film language, no blur, no textures.
+- The second half adds or changes one clear thing.
+- Describe it in 25 to 55 words, naming only what has to be drawn.`;
 /** Phrases that make a text sound machine-written. */
 export const STALE = /\b(did you know that|buckle up|mind[- ]?blow(?:n|ing)|prepare to be|get ready to|delve|dive into|deep dive|you won'?t believe|jaw[- ]dropping|game[- ]changer|in this video|without further ado|fascinating world|hidden gems?)\b/i;

@@ -104,7 +104,17 @@ export function loudness(b) {
   const db = (p) => -0.691 + 10 * Math.log10(p || 1e-12), blocks = []; for (let i = 0; i + 4 <= power.length; i++) blocks.push((power[i] + power[i + 1] + power[i + 2] + power[i + 3]) / 4); const mean = (a) => a.reduce((s, x) => s + x, 0) / (a.length || 1), on = blocks.filter((p) => db(p) > -70), gate = db(mean(on)) - 10;
   return { lufs: Math.round(db(mean(on.filter((p) => db(p) > gate))) * 10) / 10, peak: Math.round(20 * Math.log10(peak || 1e-6) * 10) / 10 };
 }
-/** Brings a finished mix to the loudness of the CEO's own videos, without letting a peak clip. */
+/** Holds every peak under the ceiling by turning the sound down for a moment around it, too briefly to notice. */
+function hold(b, top) {
+  const BLOCK = 64, n = Math.ceil(b.length / BLOCK) + 1, all = [...Array(b.numberOfChannels).keys()].map((c) => b.getChannelData(c)), need = new Float32Array(n).fill(1), g = new Float32Array(n), back = Math.exp(-BLOCK / (0.08 * b.sampleRate));
+  for (const d of all) for (let i = 0; i < d.length; i++) { const a = Math.abs(d[i]), k = (i / BLOCK) | 0; if (a * need[k] > top) need[k] = top / a; }
+  for (let k = 0; k < n; k++) { g[k] = 1; for (let j = Math.max(0, k - 1); j <= Math.min(n - 1, k + 4); j++) g[k] = Math.min(g[k], need[j]); if (k) g[k] = Math.min(g[k], 1 - (1 - g[k - 1]) * back); }
+  for (const d of all) for (let i = 0; i < d.length; i++) { const k = (i / BLOCK) | 0, f = (i % BLOCK) / BLOCK; d[i] *= g[k] + (g[k + 1] - g[k]) * f; }
+}
+/** Brings a finished mix to the loudness of the CEO's own videos. A single loud syllable no longer keeps the whole video quiet. */
 export function level(b, target = -14, top = -1.4) {
-  const { lufs, peak } = loudness(b), k = 10 ** (Math.min(target - lufs, top - peak) / 20); if (lufs < -60 || Math.abs(k - 1) < 0.01) return b; for (let c = 0; c < b.numberOfChannels; c++) { const d = b.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] *= k; } return b;
+  for (let n = 0; n < 4; n++) {
+    const { lufs, peak } = loudness(b), up = Math.min(12, target - lufs); if (lufs < -60 || (Math.abs(up) < 0.15 && peak <= top + 0.05)) return b;
+    const k = 10 ** (up / 20); for (let c = 0; c < b.numberOfChannels; c++) { const d = b.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] *= k; } hold(b, 10 ** (top / 20));
+  } return b;
 }
