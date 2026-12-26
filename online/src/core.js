@@ -78,6 +78,13 @@ export async function put(col, doc) {
   pending.set(key, run);
   try { await run; } catch { throw new Problem("That could not be saved. Check your connection and try again."); }
 }
+/** Reads a video again, because another open window may have worked on it. The object stays the same, so every page keeps showing it. */
+const fresh = (d, id) => { const next = { ...structuredClone(d), id }, was = data.videos.get(id); if (next.kind !== "facts") return; if (!was) return void data.videos.set(id, next); for (const k of Object.keys(was)) if (!(k in next)) delete was[k]; Object.assign(was, next); };
+export async function refresh(id) {
+  const db = await store; if (!db) return; await Promise.allSettled([...pending.values()]);
+  if (id) { const s = await db.doc(`videos/${id}`).get().catch(() => null); if (s?.exists) fresh(s.data(), id); }
+  else for (const s of (await db.collection("videos").get().catch(() => null))?.docs ?? []) fresh(s.data(), s.data().id ?? s.id);
+}
 export async function drop(col, id) { data[col]?.delete(id); const db = await store; if (db) await db.doc(`${col}/${id}`).delete(); }
 export const saveSettings = () => put("settings", { ...data.settings, id: "main" });
 /** The audit trail: who did what and when. `more` says what kind of action it was and where it can be seen. */

@@ -23,9 +23,9 @@ npm run online:build
 | `host.js`, `art.js` | The presenter, and the layered illustrations |
 | `narrators.js`, `speaker.js`, `voice.js` | The AI narrator, recordings and sound mixing |
 | `chat.js`, `pictures.js` | Chats with the team |
-| `app.js`, `core.js`, `work.js` | Pages and buttons, saved data, running one job at a time |
+| `app.js`, `core.js`, `work.js` | Pages and buttons, saved data, running one job at a time across all open windows |
 
-Rules the code enforces: nothing is made before approval, every fact needs a page that a search really returned and a second check, every figure on screen must be in its source, and the MP4 is opened and measured before a video counts as completed.
+Rules the code enforces: nothing is made before approval, nothing is recorded or rendered before the owner has chosen the voice, only one open window works at a time, every fact needs a page that a search really returned and a second check, every figure on screen must be in its source, and the MP4 is opened and measured before a video counts as completed.
 
 The narrator is Supertonic 3 by Supertone, voice 1, under the OpenRAIL-M license, which asks for a clear note that the voice is AI-generated. The ending of each video shows it. Speech recognition is Whisper tiny by OpenAI (Apache 2.0). Fonts are Anton and Fira Sans (OFL). Flags are from flag-icons (MIT).
 

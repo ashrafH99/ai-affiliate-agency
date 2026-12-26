@@ -129,9 +129,9 @@ async function soundtrack(film, track) {
 const staged = async ({ scenes, take, speed, look, country, ai = true }) => Object.assign(direct(scenes, take, speed), { look, ai, flag: await flagOf(country) });
 /** Plays the real film with sound on a small canvas. `only` plays one scene. */
 export async function preview(canvas, { arts, track, only, ...plan }, onEnd) {
-  await loadFont(); const film = await staged(plan), ctx = canvas.getContext("2d", { alpha: false }); canvas.width = W / 2; canvas.height = H / 2;
+  await loadFont(); const film = await staged(plan), id = canvas.id; let ctx; const onto = (c) => { canvas = c; ctx = c.getContext("2d", { alpha: false }); c.width = W / 2; c.height = H / 2; }; onto(canvas);
   const from = only == null ? 0 : film.parts[only].start, to = only == null ? film.total : from + film.parts[only].len, full = await soundtrack(film, track), cut = new AudioBuffer({ length: Math.max(1, Math.round((to - from) * full.sampleRate)), numberOfChannels: 2, sampleRate: full.sampleRate }); for (const c of [0, 1]) cut.copyToChannel(full.getChannelData(c).subarray(Math.round(from * full.sampleRate), Math.round(from * full.sampleRate) + cut.length), c);
-  const heard = await listen(cut); let on = true; const stop = () => { if (!on) return; on = false; heard.stop(); onEnd?.(); }, tick = () => { if (!on) return; const t = heard.now(); if (!canvas.isConnected || t >= to - from) return stop(); ctx.setTransform(0.5, 0, 0, 0.5, 0, 0); drawFilm(ctx, film, Math.min(from + Math.max(0, t), to - 0.001), arts); requestAnimationFrame(tick); }; tick(); return stop;
+  const heard = await listen(cut); let on = true; const stop = () => { if (!on) return; on = false; heard.stop(); onEnd?.(); }, tick = () => { if (!on) return; const t = heard.now(); if (!canvas.isConnected) { const next = id && document.getElementById(id); if (next) onto(next); } if (!canvas.isConnected || t >= to - from) return stop(); ctx.setTransform(0.5, 0, 0, 0.5, 0, 0); drawFilm(ctx, film, Math.min(from + Math.max(0, t), to - 0.001), arts); requestAnimationFrame(tick); }; tick(); return stop;
 }
 /** What the narration measures: words a second in each scene, and the longest silence in it. */
 function heard(film) {
