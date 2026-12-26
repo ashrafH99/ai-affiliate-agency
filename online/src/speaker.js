@@ -1,11 +1,12 @@
 // Runs beside the page as a worker: turns narration into speech with Supertonic 3. Nothing leaves this browser.
 import * as ort from "onnxruntime-web/wasm";
+import { fetchBytes } from "./unpack.js";
 import { normalize } from "../vendor/kucing/g2p/ms_norm.js";
 
 const RATE = 44100, HOP = 512 * 6, WIDTH = 24 * 6, STEPS = 16, at = (path) => new URL(`voices/${path}`, self.location.href);
-const bytes = async (path) => { const r = await fetch(at(path)); if (!r.ok) throw new Error(`${path}: ${r.status}`); return new Uint8Array(await r.arrayBuffer()); };
+const bytes = (path) => fetchBytes(at(path), path);
 const kept = new Map(), once = (key, make) => { if (!kept.has(key)) { const p = make(); kept.set(key, p); p.catch(() => kept.delete(key)); } return kept.get(key); };
-const engine = () => once("engine", async () => { ort.env.wasm.numThreads = 1; ort.env.logLevel = "error"; ort.env.wasm.wasmBinary = await bytes("engine.wasm"); return JSON.parse(new TextDecoder().decode(await bytes("parts.json"))); });
+const engine = () => once("engine", async () => { ort.env.wasm.numThreads = 1; ort.env.logLevel = "error"; ort.env.wasm.wasmBinary = await bytes("engine.bin"); return JSON.parse(new TextDecoder().decode(await bytes("parts.json"))); });
 const model = (name) => once(name, async () => {
   const n = (await engine())[name], all = await Promise.all([...Array(n).keys()].map((i) => bytes(`${name}-${i}.onnx`))), whole = new Uint8Array(all.reduce((a, b) => a + b.length, 0)); let o = 0; for (const b of all) { whole.set(b, o); o += b.length; }
   return ort.InferenceSession.create(whole, { executionProviders: ["wasm"], logSeverityLevel: 3 });

@@ -1,10 +1,11 @@
 // Runs beside the page as a worker: writes down what is really said in a video, with times, using OpenAI's Whisper (tiny, English). Nothing leaves this browser.
 import * as ort from "onnxruntime-web/wasm";
+import { fetchBytes } from "./unpack.js";
 
 const RATE = 16000, SIZE = 400, HOP = 160, FRAMES = 3000, MELS = 80, BINS = 201, START = 50257, END = 50256, PLAIN = 50362, TIME = 50363, at = (path) => new URL(path, self.location.href);
-const bytes = async (path) => { const r = await fetch(at(path)); if (!r.ok) throw new Error(`${path}: ${r.status}`); return new Uint8Array(await r.arrayBuffer()); };
+const bytes = (path) => fetchBytes(at(path), path);
 let kept; const load = () => (kept ??= (async () => {
-  ort.env.wasm.numThreads = 1; ort.env.logLevel = "error"; ort.env.wasm.wasmBinary = await bytes("voices/engine.wasm"); const open = async (n) => ort.InferenceSession.create(await bytes(`ear/${n}.onnx`), { executionProviders: ["wasm"], logSeverityLevel: 3 });
+  ort.env.wasm.numThreads = 1; ort.env.logLevel = "error"; ort.env.wasm.wasmBinary = await bytes("voices/engine.bin"); const open = async (n) => ort.InferenceSession.create(await bytes(`ear/${n}.onnx`), { executionProviders: ["wasm"], logSeverityLevel: 3 });
   const [encoder, decoder, vocab] = [await open("encoder"), await open("decoder"), JSON.parse(new TextDecoder().decode(await bytes("ear/vocab.json")))], words = []; for (const [w, i] of Object.entries(vocab)) words[i] = w; return { encoder, decoder, words };
 })().catch((e) => { kept = undefined; throw e; }));
 
