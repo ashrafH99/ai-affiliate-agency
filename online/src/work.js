@@ -4,12 +4,14 @@ import { FORMAT_IDS, FORMAT_LABEL, HOOK_STYLE_IDS } from "../../src/lib/labels";
 import { scoreProduct, screenProduct } from "../../src/lib/scoring";
 import { Problem, TEAM, addDays, assets, canSearch, claude, data, explain, list, log, monday, num, put, rm, role, store, str, tiktokId, tiktokPage, today } from "./core.js";
 import { addVoice } from "./voice.js";
+import { explainer, storyboard } from "./explain.js";
 import { canMakeVideo, loadPicture, makeVideo, readDrawing } from "./studio.js";
 
 export const job = { busy: false, title: "", step: "", progress: null, error: "", stop: null };
 let changed = () => {};
+export const notify = () => changed();
 export const onChange = (f) => (changed = f);
-const step = (text, progress = null) => { job.step = text; job.progress = progress; changed(progress !== null); };
+export const step = (text, progress = null) => { job.step = text; job.progress = progress; changed(progress !== null); };
 
 /** One piece of work at a time. A failure is shown, never hidden, and finished steps stay saved. */
 export async function start(title, work) {
@@ -20,7 +22,8 @@ export async function start(title, work) {
 }
 /** Claude replies used so far, so each video can show what it took from the plan. */
 let replies = 0;
-const ask = async (who, prompt, signal, more = {}) => {
+export const counted = () => replies;
+export const ask = async (who, prompt, signal, more = {}) => {
   if (signal?.aborted) throw { code: "cancelled" };
   const own = list(data.chats.get(who)?.messages).filter((m) => m.a === "ceo").slice(-8).map((m) => `- ${m.t}`).join("\n");
   const text = `${role(who)}${own ? `\n\nThe CEO told you this privately. Follow any standing instructions in it, and do not mention it to anyone:\n${own}` : ""}\n\n${prompt}`;
@@ -28,7 +31,7 @@ const ask = async (who, prompt, signal, more = {}) => {
 };
 
 /** Like ask, but also returns the pages the search really found, so links can be checked against them. */
-const searchWeb = async (who, prompt, signal) => {
+export const searchWeb = async (who, prompt, signal) => {
   if (signal?.aborted) throw { code: "cancelled" };
   replies++; const r = await (await claude())(`${role(who)}\n\n${prompt}`, { cache: false, signal, webSearch: true }), t = r.text;
   try { return { value: JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)), found: list(r.sources).map((s) => String(s.url)) }; } catch { throw { code: "invalid_json" }; }
@@ -80,7 +83,7 @@ Return only JSON: {"products":[{"name":"specific product name, max 80 characters
 }
 
 /** Extra steps may come back unusable without spoiling the main one. Limits, Stop and permission still end the work. */
-const optional = async (f) => { try { return await f(); } catch (e) { if (e?.code !== "invalid_json" && e?.code !== "upstream_error") throw e; } };
+export const optional = async (f) => { try { return await f(); } catch (e) { if (e?.code !== "invalid_json" && e?.code !== "upstream_error") throw e; } };
 /** Mei Ling's reading of a product. It is stored apart from the facts, because scripts may only claim facts. */
 export async function analyse(products, signal, web = false) {
   step(products.length === 1 ? `Mei Ling is studying "${products[0].name}"` : `Mei Ling is studying ${products.length} products`);
@@ -110,7 +113,7 @@ export async function findLinks(products, signal) {
 /* Planning */
 export const label = (v) => FORMAT_LABEL[v] ?? v;
 const recent = () => [...data.videos.values()].sort((a, b) => b.created - a.created).slice(0, 15).map((v) => `- ${v.title}: ${str(v.concept?.angle, 120)}`).join("\n") || "none";
-function openSlots(n) {
+export function openSlots(n) {
   const taken = new Set([...data.videos.values()].filter((v) => v.stage !== "failed" && !v.of).map((v) => v.planned_for)), times = [...data.settings.slots].sort(), out = [];
   for (let week = addDays(monday(), 7), w = 0; out.length < n && w < 8; w++, week = addDays(week, 7)) {
     const free = []; for (let d = 0; d < 7; d++) for (const t of times) { const s = `${addDays(week, d)}T${t}:00+08:00`; if (!taken.has(s)) free.push(s); }
@@ -138,7 +141,8 @@ export async function plan(n, products, signal) {
 }
 
 /* Writing */
-const ROLES = ["hook", "problem", "product", "use", "point", "check", "cta"], words = (t) => t.split(/\s+/).filter(Boolean).length;
+const ROLES = ["hook", "problem", "product", "use", "point", "check", "cta"];
+export const words = (t) => t.split(/\s+/).filter(Boolean).length;
 function readScript(r, v) {
   const lines = (x, n, max) => list(x).map((t) => str(t, max)).filter(Boolean).slice(0, n), hooks = lines(r?.hooks, 5, 120);
   const s = { hooks, hook: num(r?.hook, 0, hooks.length - 1) ?? 0, scenes: list(r?.scenes).slice(0, 8).map((x) => ({ role: ROLES.includes(x?.role) ? x.role : "point", text: str(x?.text, 90), highlight: str(x?.highlight, 40) })).filter((x) => x.text), captions: lines(r?.captions, 3, 600), ctas: lines(r?.ctas, 3, 120), hashtags: [...new Set(lines(r?.hashtags, 10, 40).map((t) => t.toLowerCase().replace(/[^\p{L}\p{N}_]/gu, "")).filter(Boolean))], art: { product: str(r?.art?.product, 500), problem: str(r?.art?.problem, 500), use: str(r?.art?.use, 500) }, redraw: r?.redraw === true };
@@ -189,8 +193,9 @@ Return only JSON: {"hooks":["5 different hooks, at most 8 words each"],"hook":in
 }
 
 /* Pictures */
-async function drawing(name, what, v, signal) {
-  const text = `${role("producer")}\n\nDraw one picture as SVG for a cheerful flat-style product animation.\nSubject: ${what}\nProduct: ${v.productName}\nStyle: bold simple shapes, 4 to 7 flat harmonious colours, a darker shade of each colour on the right side for depth, one or two soft white highlights, rounded corners, slight three-quarter view from above, instantly recognisable at small size. Think carefully about real proportions and how the parts join.\nRules: viewBox="0 0 800 800", the subject fills most of it and stands on an invisible floor at y=780. Transparent background: no backdrop, floor, wall or frame. No text, letters, logos or faces. Use only path, rect, circle, ellipse, polygon, line, g and gradients, with attributes rather than style blocks. Under 9,000 characters.\nReturn only the SVG.`;
+const FLAT = "Style: bold simple shapes, 4 to 7 flat harmonious colours, a darker shade of each colour on the right side for depth, one or two soft white highlights, rounded corners, slight three-quarter view from above, instantly recognisable at small size. Think carefully about real proportions and how the parts join.";
+export async function drawing(name, what, v, signal, style = FLAT) {
+  const text = `${role("producer")}\n\nDraw one picture as SVG for an animated product video.\nSubject: ${what}\nProduct: ${v.productName}\n${style}\nRules: viewBox="0 0 800 800", the subject fills most of it and stands on an invisible floor at y=780. Transparent background: no backdrop, floor, wall or frame. No text, letters, logos or people. Use only path, rect, circle, ellipse, polygon, line, g and gradients, with attributes rather than style blocks. Under 9,000 characters.\nReturn only the SVG.`;
   for (let tries = 0; ; tries++) {
     replies++; const r = await (await claude())(tries ? `${text}\nYour last try could not be used because ${name.why}. Correct that.` : text, { cache: false, signal });
     try { return await readDrawing(r.text); } catch (e) { name.why = e.message; if (tries) throw new Problem(`Kavin could not draw a picture for this video: ${e.message}.`); }
@@ -212,12 +217,13 @@ async function pictures(v, signal) {
 
 /** Takes one video from wherever it stopped to a stored, checked MP4. */
 export async function produce(v, signal) {
+  if (v.kind === "explainer") return storyboard(v, signal);
   const before = replies, used = () => { v.replies = (v.replies ?? 0) + replies - before; };
   try {
     if (!v.script || v.stage === "planned") await write(v, signal);
     const art = await pictures(v, signal), box = await assets; if (!box) throw new Problem("Finished videos cannot be stored here. Open the dashboard from your own Claude account.");
     step(`Kavin is producing "${v.title}"`, 0);
-    const seed = [...(v.of ?? v.id)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+    const seed = seedOf(v);
     const file = await makeVideo({ scenes: v.script.scenes, art, seed, signal, onProgress: (x) => step(job.step, x) });
     step(`Farah is filing "${v.title}"`);
     const [film, thumb] = [await box.upload(file.blob), await box.upload(file.thumb)];
@@ -229,7 +235,8 @@ export async function produce(v, signal) {
   }
   v.failed = false; changed();
 }
-export const unfinished = () => [...data.videos.values()].filter((v) => v.stage !== "completed").sort((a, b) => a.created - b.created);
+export const seedOf = (v) => [...(v.of ?? v.id)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+export const unfinished = () => [...data.videos.values()].filter((v) => v.stage !== "completed" && v.stage !== "voice").sort((a, b) => a.created - b.created);
 /** Works through unfinished videos. One bad video does not stop the rest, but a usage limit or Stop does. */
 export async function finish(videos, signal) {
   if (!(await canMakeVideo())) throw new Problem("This browser cannot make videos. Open the dashboard in a current Chrome, Edge or Safari on a computer. The plan is saved.");
@@ -249,17 +256,18 @@ export async function runWeek(signal) {
   await finish(await plan(n, good.slice(0, Math.min(need, 6)).map(({ p }) => p), signal), signal);
 }
 /** One video about a product named in chat. If it is not on file yet, Aina looks it up first. */
-export async function videoAbout(name, signal) {
+export async function videoAbout(name, signal, narrated) {
   const words = (t) => new Set(key(t).split(" ").filter((w) => w.length > 2)), want = words(name);
   const match = () => [...data.products.values()].map((p) => ({ p, hit: [...words(p.name)].filter((w) => want.has(w)).length })).filter((x) => usable(x.p) && x.hit >= Math.min(2, want.size)).sort((a, b) => b.hit - a.hit)[0]?.p;
   let p = match(); if (!p) { await research(`only this product: ${name}`, signal, 3); p = match(); }
   if (!p) throw new Problem(`Aina could not find two usable facts about "${name}". Add the product and its facts on the Research page, then make the video from there.`);
+  if (narrated) return explainer(p, "", {}, signal);
   await finish(await plan(1, [p], signal), signal);
 }
 export async function revise(v, request) {
   const root = v.of ?? v.id, version = 1 + Math.max(...[...data.videos.values()].filter((x) => (x.of ?? x.id) === root).map((x) => x.version));
   v.status = "revision_requested"; await put("videos", v);
-  const next = { id: crypto.randomUUID(), product: v.product ?? null, productName: v.productName, title: v.title, format: v.format, hook_style: v.hook_style, concept: v.concept, of: root, previous: v.id, request, art: v.art ?? null, stage: "planned", status: "pending", favourite: false, version, planned_for: v.planned_for, created: Date.now() };
+  const next = { id: crypto.randomUUID(), product: v.product ?? null, productName: v.productName, title: v.title, format: v.format, hook_style: v.hook_style, concept: v.concept, of: root, previous: v.id, request, ...(v.kind && { kind: v.kind, study: v.study, opts: v.opts, topic: v.topic }), art: v.art ?? null, stage: "planned", status: "pending", favourite: false, version, planned_for: v.planned_for, created: Date.now() };
   data.videos.set(next.id, next); await put("videos", next); return next;
 }
 /** Saves the video again with the CEO's voice, as a new version. The one without the voice is kept. */

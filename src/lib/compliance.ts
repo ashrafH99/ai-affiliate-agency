@@ -20,12 +20,12 @@ export function findCounterfeit(text: string): string | null {
 }
 
 const CLAIM_RULES: [string, RegExp][] = [
-  ["fabricated personal experience", /\b((saya|aku|i|kami) (dah|sudah|telah|pernah|baru) (guna|pakai|cuba|beli|test|try|makan|minum)|lepas (saya|aku) (guna|pakai|cuba)|(saya|aku) (guna|pakai) (setiap hari|hari-hari)|pengalaman (saya|aku)|(kulit|rambut|badan) (saya|aku)|(my|our) experience)\b/i],
-  ["fabricated testimonial", /\b(testimoni|pelanggan (saya|kami) (kata|cakap)|ramai (dah|yang) (puas hati|berjaya)|kawan (saya|aku) (guna|pakai|cakap|kata))\b/i],
-  ["guaranteed result", /\b(dijamin|jaminan (berkesan|hasil)|confirm (berkesan|putih|kurus|hilang)|100 ?% (berkesan|selamat|berhasil|original)|pasti (berkesan|berhasil))\b/i],
-  ["medical claim", /\b(menyembuhkan|sembuh(kan)?|merawat|rawat (penyakit|jerawat|ekzema)|hilangkan (penyakit|kanser)|terbukti (secara )?(klinikal|saintifik)|disahkan doktor|anti-?kanser|turunkan berat badan|kurus dalam)\b/i],
-  ["unsupported superlative", /\b(paling murah|termurah|terbaik di (dunia|malaysia)|no\.? ?1 di|nombor (1|satu) di|paling (bagus|power|berkesan))\b/i],
-  ["false urgency", /\b(stok (tinggal|hampir habis|nak habis)|tinggal \d+ (unit|je|sahaja)|hari ini sahaja|last day|promosi tamat (hari ini|malam ini))\b/i],
+  ["fabricated personal experience", /\b((saya|aku|i|kami) (dah|sudah|telah|pernah|baru) (guna|pakai|cuba|beli|test|try|makan|minum)|lepas (saya|aku) (guna|pakai|cuba)|(saya|aku) (guna|pakai) (setiap hari|hari-hari)|pengalaman (saya|aku)|(kulit|rambut|badan) (saya|aku)|(my|our) experience|(i|we|i've|we've) (have |already )?(tried|used|bought|tested) (it|this|these|them)|after (using|trying) (it|this))\b/i],
+  ["fabricated testimonial", /\b(testimoni|pelanggan (saya|kami) (kata|cakap)|ramai (dah|yang) (puas hati|berjaya)|kawan (saya|aku) (guna|pakai|cakap|kata)|(my|our) (customers?|friends?|buyers?) (say|said|love|swear)|testimonials?)\b/i],
+  ["guaranteed result", /\b(dijamin|jaminan (berkesan|hasil)|confirm (berkesan|putih|kurus|hilang)|100 ?% (berkesan|selamat|berhasil|original)|pasti (berkesan|berhasil)|guaranteed?|100 ?% (effective|safe|works?))\b/i],
+  ["medical claim", /\b(menyembuhkan|sembuh(kan)?|merawat|rawat (penyakit|jerawat|ekzema)|hilangkan (penyakit|kanser)|terbukti (secara )?(klinikal|saintifik)|disahkan doktor|anti-?kanser|turunkan berat badan|kurus dalam|cures?|heals?|treats? (acne|eczema|disease|illness)|clinically proven|scientifically proven|doctor[- ](approved|recommended)|lose weight)\b/i],
+  ["unsupported superlative", /\b(paling murah|termurah|terbaik di (dunia|malaysia)|no\.? ?1 di|nombor (1|satu) di|paling (bagus|power|berkesan)|cheapest|best in (the world|malaysia)|number one in|no\.? ?1 in)\b/i],
+  ["false urgency", /\b(stok (tinggal|hampir habis|nak habis)|tinggal \d+ (unit|je|sahaja)|hari ini sahaja|last day|promosi tamat (hari ini|malam ini)|today only|only \d+ (left|units?)|selling out|almost (gone|sold out)|(offer|sale) ends (today|tonight|soon))\b/i],
 ];
 
 export interface ComplianceReport { passed: boolean; violations: string[] }

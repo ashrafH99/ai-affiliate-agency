@@ -2,23 +2,24 @@
 import { ALL_FORMATS, BufferSource, BufferTarget, CanvasSource, EncodedAudioPacketSource, EncodedPacketSink, Input, Mp4OutputFormat, Output, canEncodeVideo } from "mediabunny";
 
 export const W = 1080, H = 1920, FPS = 30, LENGTHS = [22, 26, 30];
-const LOOKS = [
+export const LOOKS = [
   { wall: "#ffd766", tile: "#ffe08a", table: "#c98343", ink: "#1d2b2a", accent: "#c4301c", deep: "#0f7c74", pop: "#ffc83d" },
   { wall: "#c9ecdf", tile: "#d8f3e9", table: "#6fbba3", ink: "#17302c", accent: "#0b7468", deep: "#c9432e", pop: "#ffd766" },
   { wall: "#bfe0f5", tile: "#d0e9f8", table: "#6fa3c4", ink: "#142a3d", accent: "#1763a6", deep: "#173e63", pop: "#ffc83d" },
   { wall: "#ffc9b8", tile: "#ffd9cc", table: "#b5563f", ink: "#33191a", accent: "#b3261e", deep: "#7a2340", pop: "#ffd766" },
   { wall: "#ddd2f7", tile: "#e8e0fb", table: "#8a76c9", ink: "#251c45", accent: "#5a3fb8", deep: "#3b2a7a", pop: "#ffc83d" },
 ];
-const clamp = (x) => Math.min(1, Math.max(0, x)), at = (t, from, len) => clamp((t - from) / len);
-const out = (x) => 1 - (1 - x) ** 3, inOut = (x) => (x < 0.5 ? 4 * x ** 3 : 1 - (-2 * x + 2) ** 3 / 2);
-const back = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : 1 + 2.7 * (x - 1) ** 3 + 1.7 * (x - 1) ** 2);
-const plain = (s) => String(s).replace(/\p{Extended_Pictographic}|\uFE0F/gu, "").replace(/\s+/g, " ").trim();
-const bare = (w) => w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+const clamp = (x) => Math.min(1, Math.max(0, x));
+export const at = (t, from, len) => clamp((t - from) / len);
+export const out = (x) => 1 - (1 - x) ** 3, inOut = (x) => (x < 0.5 ? 4 * x ** 3 : 1 - (-2 * x + 2) ** 3 / 2);
+export const back = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : 1 + 2.7 * (x - 1) ** 3 + 1.7 * (x - 1) ** 2);
+export const plain = (s) => String(s).replace(/\p{Extended_Pictographic}|\uFE0F/gu, "").replace(/\s+/g, " ").trim();
+export const bare = (w) => w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 
 export const canMakeVideo = () => canEncodeVideo("avc", { width: W, height: H, bitrate: 5e6 }).catch(() => false);
 
 let font;
-const loadFont = () => (font ??= new FontFace("Studio", "url(fonts/Montserrat-ExtraBold.ttf)").load().then((f) => { document.fonts.add(f); }));
+export const loadFont = () => (font ??= new FontFace("Studio", "url(fonts/Montserrat-ExtraBold.ttf)").load().then((f) => { document.fonts.add(f); }));
 
 /** Loads a picture. SVG goes through <img>, where scripts and outside links cannot run. */
 export async function loadPicture(blob) {
@@ -65,7 +66,7 @@ function room(ctx, look, floor = 1450) {
   ctx.fill(); ctx.fillStyle = look.table; ctx.fillRect(0, floor, W, H - floor);
 }
 /** Draws a picture standing on `foot`, inside a box. */
-function stand(ctx, pic, x, foot, maxW, maxH, k, { tilt = 0, lift = 0, photo = false } = {}) {
+export function stand(ctx, pic, x, foot, maxW, maxH, k, { tilt = 0, lift = 0, photo = false } = {}) {
   if (k <= 0) return;
   const s = Math.min(maxW / pic.width, maxH / pic.height), w = pic.width * s, h = pic.height * s;
   shade(ctx, x, foot, (w / 2) * 0.9 * k); ctx.save(); ctx.translate(x, foot - lift); ctx.rotate(tilt); ctx.scale(k, k);
@@ -87,7 +88,7 @@ function headline(ctx, scene, t, look, light, instant) {
     ctx.fillText(w, x, 330 + i * size * 1.1 + (1 - k) * 24); x += ctx.measureText(w).width + space;
   } }); ctx.globalAlpha = 1;
 }
-function bag(ctx, look, y, k, pic) {
+export function bag(ctx, look, y, k, pic) {
   shade(ctx, 540, 1400, 230 * k); ctx.save(); ctx.translate(540, y); ctx.scale(k, k);
   ctx.strokeStyle = "#fff"; ctx.lineWidth = 34; ctx.beginPath(); ctx.moveTo(-110, -150); ctx.lineTo(-110, -215); ctx.arc(0, -215, 110, Math.PI, 0); ctx.lineTo(110, -150); ctx.stroke();
   ctx.fillStyle = "#ffc83d"; ctx.beginPath(); ctx.moveTo(-240, -160); ctx.lineTo(240, -160); ctx.lineTo(288, 262); ctx.quadraticCurveTo(290, 290, 248, 290); ctx.lineTo(-248, 290); ctx.quadraticCurveTo(-290, 290, -288, 262); ctx.fill();
@@ -124,7 +125,7 @@ export function drawFrame(ctx, scenes, plan, time, look, art) {
   ctx.save(); ctx.translate(0, H * (1 - k)); ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip(); drawScene(ctx, scenes[i], i, t, plan.each[i], look, art); ctx.restore();
 }
 /** Lets the page breathe without setTimeout, which browsers slow down in a background tab. */
-const breathe = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); });
+export const breathe = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); });
 
 export async function makeVideo({ scenes, art, seed, onProgress, signal }) {
   if (!(await canMakeVideo())) throw new Error("This browser cannot make videos. Open the dashboard in a current Chrome, Edge or Safari on a computer.");

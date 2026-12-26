@@ -42,7 +42,7 @@ describe("scoring", () => {
 describe("claims in scripts", () => {
   const facts = ["Kapasiti 380ml", "Harga semasa disemak: RM29.90"];
   it("accepts figures that are on the fact sheet", () => expect(checkScript("Kapasiti 380ml, harga RM29.90", facts).passed).toBe(true));
-  it.each([["an invented figure", "Tahan 12 jam"], ["a made-up experience", "Saya dah guna seminggu"], ["a medical claim", "Boleh menyembuhkan ekzema"], ["a guarantee", "Dijamin berkesan"], ["false urgency", "Stok tinggal sikit"]])("refuses %s", (_, text) => expect(checkScript(text, facts).passed).toBe(false));
+  it.each([["an invented figure", "Tahan 12 jam"], ["a made-up experience", "Saya dah guna seminggu"], ["a medical claim", "Boleh menyembuhkan ekzema"], ["a guarantee", "Dijamin berkesan"], ["false urgency", "Stok tinggal sikit"], ["an English made-up experience", "I've tried it for a week"], ["an English medical claim", "Clinically proven to help"], ["English urgency", "Only 3 left, today only"]])("refuses %s", (_, text) => expect(checkScript(text, facts).passed).toBe(false));
   it("notices a near copy", () => {
     const a = "Dapur sempit tapi nak masak setiap hari? Jom tengok rak ini";
     expect(similarity(a, a)).toBe(1);
