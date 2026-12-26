@@ -19,9 +19,9 @@ const standing = (who) => { const told = list(data.chats.get(who)?.messages).fil
 export const ask = async (who, prompt, signal, more = {}) => { if (signal?.aborted) throw { code: "cancelled" }; replies++; return (await claude()).json(`${role(who)}${standing(who)}\n\n${prompt}`, { cache: false, signal, ...more }); };
 export const write = async (who, prompt, signal, more = {}) => { if (signal?.aborted) throw { code: "cancelled" }; replies++; return (await (await claude())(`${role(who)}\n\n${prompt}`, { cache: false, signal, ...more })).text; };
 /** Like ask, with a web search. Also returns the pages the search really found, so sources can be checked against them. */
-export async function search(who, prompt, signal) {
+export async function search(who, prompt, signal, more = {}) {
   if (signal?.aborted) throw { code: "cancelled" }; if (!(await canSearch())) throw new Problem("The team cannot search the web here, because web search is off for your Claude account. Facts need sources, so nothing was made. Turn web search on, then try again.");
-  replies++; const r = await (await claude())(`${role(who)}${standing(who)}\n\n${prompt}`, { cache: false, signal, webSearch: true }), t = r.text;
+  replies++; const r = await (await claude())(`${role(who)}${standing(who)}\n\n${prompt}`, { cache: false, signal, webSearch: true, ...more }), t = r.text;
   try { return { value: JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)), found: list(r.sources).map((s) => ({ url: String(s.url), title: String(s.title || "").slice(0, 120) })).filter((s) => s.url.startsWith("https://")) }; } catch { throw { code: "invalid_json" }; }
 }
 /** A reply that came back broken is asked for once more. */

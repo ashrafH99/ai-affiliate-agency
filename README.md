@@ -1,20 +1,24 @@
 # Daily Facts Studio
 
-An AI team that makes one short facts video a day, in the style of the owner's own country videos: "5 Japan Facts You Will Love". It researches three ideas, waits for approval, checks five facts against sources, writes the script, draws animated illustrations, records one narration and edits a finished vertical MP4. You download it and publish it yourself. It never posts anywhere and never asks for a TikTok login.
+An AI team that makes one short facts video a day, in the style of the owner's own country videos: "5 Japan Facts You Will Love". Six staff share the work: Aina researches five ideas, Mei Ling judges them and recommends one, Sofea writes, Danial directs, Kavin records and makes the video, and Farah checks it. The team waits for approval, checks five facts against sources, writes the script, draws animated illustrations, records one narration and edits a finished vertical MP4. You download it and publish it yourself. It never posts anywhere and never asks for a TikTok login.
 
 ## The studio (`online/`)
 
 It runs entirely as a claude.ai artifact. The team thinks with the viewer's own Claude plan. Pictures, voice and video are made in the browser, so there are no API keys, no server and no paid services.
 
-Build it into `online/dist`. The first build downloads the voice model, about 140 MB:
+Build it into `online/dist`. The first build downloads the voice model and the speech recogniser, about 180 MB:
 ```bash
 npm run online:build
 ```
 
 | File in `online/src` | What it does |
 |---|---|
-| `facts.js` | The pipeline: ideas, approval, research, second fact check, script, pictures, narration, video, quality check, captions |
-| `house.js` | Tone of voice, taken from the owner's scripts, and the countries already covered |
+| `ideas.js` | Five researched ideas, their review, approval and requested changes |
+| `facts.js` | The production of an approved video, and the corrections Farah asks for |
+| `quality.js` | Farah's check of the finished file against the owner's five videos |
+| `house.js` | The production standard measured on those five videos, the tone of voice, and the countries already covered |
+| `eyes.js`, `ear.js` | Watching a video for real: frames, scene changes, loudness and speech recognition, all in the browser |
+| `desk.js` | The tools staff use in a chat, reviews, tasks and the audit trail |
 | `film.js` | The design and timing of the video, sound effects, preview and MP4 |
 | `host.js`, `art.js` | The presenter, and the layered illustrations |
 | `narrators.js`, `speaker.js`, `voice.js` | The AI narrator, recordings and sound mixing |
@@ -23,7 +27,7 @@ npm run online:build
 
 Rules the code enforces: nothing is made before approval, every fact needs a page that a search really returned and a second check, every figure on screen must be in its source, and the MP4 is opened and measured before a video counts as completed.
 
-The narrator is Supertonic 3 by Supertone, voice 1, under the OpenRAIL-M license, which asks for a clear note that the voice is AI-generated. The ending of each video shows it. Fonts are Anton and Fira Sans (OFL). Flags are from flag-icons (MIT).
+The narrator is Supertonic 3 by Supertone, voice 1, under the OpenRAIL-M license, which asks for a clear note that the voice is AI-generated. The ending of each video shows it. Speech recognition is Whisper tiny by OpenAI (Apache 2.0). Fonts are Anton and Fira Sans (OFL). Flags are from flag-icons (MIT).
 
 ## The earlier affiliate system
 

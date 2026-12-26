@@ -18,3 +18,11 @@ export async function getVoices() {
   for (const f of ["voice.bin", "unicode_indexer.bin"]) await writeFile(`${half}${f}`, await readFile(`${from}${f}`));
   await writeFile(`${half}parts.json`, JSON.stringify(parts)); await rename(half, home); await rm(work, { recursive: true, force: true }); return home;
 }
+
+/** The free speech recogniser the staff use to hear what a video says: OpenAI's Whisper, tiny and English only. */
+const EAR = "https://huggingface.co/Xenova/whisper-tiny.en/resolve/79fb389fc764e7c395bd330e9531d9d32ada7049/", EARS = [["encoder.onnx", "onnx/encoder_model_quantized.onnx", "8cc3c6f8563d1b3fbd2c5af9f64c2bed8b020bc593c402d1ef53b9f08fbf1b90"], ["decoder.onnx", "onnx/decoder_model_merged_quantized.onnx", "dbb2e063b7fbc41d9803b9698f93ecb035c50cbb3fb87b56cb131e4a5eb99059"], ["vocab.json", "vocab.json", "f6bd25a65e4e63ca31360e9fb11c7e4f9a391a78385d640acd814092dd6eee4f"]];
+export async function getEar() {
+  const home = `${dir}ear/`; await mkdir(home, { recursive: true });
+  for (const [name, path, sum] of EARS) { if (await readFile(home + name).then((b) => createHash("sha256").update(b).digest("hex") === sum, () => false)) continue; const r = await fetch(EAR + path); if (!r.ok) throw new Error(`The speech recogniser could not be downloaded (${r.status}).`); const b = Buffer.from(await r.arrayBuffer()); if (createHash("sha256").update(b).digest("hex") !== sum) throw new Error("The speech recogniser is not the expected file."); await writeFile(home + name, b); }
+  return home;
+}

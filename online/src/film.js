@@ -4,7 +4,7 @@ import { paint } from "./art.js";
 import { Problem } from "./core.js";
 import { badge, host } from "./host.js";
 import { FPS, H, W, at, back, bare, breathe, canMakeVideo, inOut, inspect, loadFont, loadPicture, out, plain } from "./studio.js";
-import { CODEC, between, canAddVoice, decode, listen, mixdown, shape } from "./voice.js";
+import { CODEC, between, canAddVoice, decode, level, listen, loudness, mixdown, shape } from "./voice.js";
 
 const LEAD = 0.2, PAUSE = 0.45, TAIL = 1.9;
 
@@ -65,7 +65,12 @@ function outline(ctx, shape, grow = 0) {
 function framed(ctx, look, inside) {
   ctx.fillStyle = "rgba(14,8,34,.5)"; outline(ctx, look.frame, 11); ctx.fill(); ctx.save(); outline(ctx, look.frame); ctx.clip(); inside(); ctx.restore(); ctx.strokeStyle = ACCENTS[look.accent]; ctx.lineWidth = 7; outline(ctx, look.frame); ctx.stroke();
 }
-const picture = (ctx, look, art, t, beat) => { if (!art) return; const z = 1.02 + 0.035 * (1 - Math.exp(-t / 6)); ctx.save(); ctx.translate(CX, CY); ctx.scale(z, z); paint(ctx, art, t, look.frame === "band" ? 1090 : look.frame === "circle" ? 868 : 936, beat); ctx.restore(); };
+/** How the camera moves over a picture. Danial picks one for each scene. */
+export const CAMERAS = { push: "slowly closer", pull: "slowly wider, revealing the place", left: "drifts to the left", right: "drifts to the right", rise: "drifts upwards", close: "holds, then moves in on the second half" };
+function lens(camera, t, beat) {
+  const k = inOut(at(t, 0, 13)), z = { pull: 1.095 - 0.07 * k, left: 1.075, right: 1.075, rise: 1.075, close: 1.025 + 0.085 * inOut(at(t, beat, 0.9)) }[camera] ?? 1.02 + 0.035 * (1 - Math.exp(-t / 6)), side = (k - 0.5) * 42; return [z, camera === "left" ? side : camera === "right" ? -side : 0, camera === "rise" ? side : 0];
+}
+const picture = (ctx, look, art, t, beat, camera) => { if (!art) return; const [z, x, y] = lens(camera, t, beat); ctx.save(); ctx.translate(CX + x, CY + y); ctx.scale(z, z); paint(ctx, art, t, look.frame === "band" ? 1090 : look.frame === "circle" ? 868 : 936, beat); ctx.restore(); };
 function dots(ctx, look, n, t, all) {
   for (let j = 1; j <= 5; j++) { const here = j === n, on = all || j <= n, k = here ? 1 + 0.38 * back(at(t, 0.05, 0.4)) : 1; ctx.save(); ctx.translate(spot(j), 156); ctx.scale(k, k); if (here) { ctx.fillStyle = PAPER; ctx.beginPath(); ctx.arc(0, 0, 34, 0, 7); ctx.fill(); } ctx.fillStyle = on ? ACCENTS[look.accent] : "rgba(8,8,34,.5)"; ctx.beginPath(); ctx.arc(0, 0, here ? 29 : 34, 0, 7); ctx.fill(); text(ctx, String(j), 0, 14, "37px FilmHead", on ? INK : "rgba(255,241,220,.6)"); ctx.restore(); }
 }
@@ -89,12 +94,12 @@ function flag(ctx, img, t, x, y, w) {
 /** The opening and the ending share one design: the title, the presenter waving, and the flag when the topic is a country. */
 function cover(ctx, film, s, t, art, talk, end) {
   const { look } = film; dots(ctx, look, 0, t, end); const pop = end ? out(at(t, 0.1, 0.4)) : 1; ctx.save(); ctx.globalAlpha = pop; text(ctx, s.title.toUpperCase(), 540, 323, `${sized(ctx, s.title.toUpperCase(), "FilmHead", 126, 1000)}px FilmHead`, PAPER); text(ctx, s.title2.toUpperCase(), 540, 434, `${sized(ctx, s.title2.toUpperCase(), "FilmHead", 104, 1000)}px FilmHead`, ACCENTS[look.accent]); ctx.restore();
-  framed(ctx, look, () => { picture(ctx, look, art, t + 3, 0); if (film.flag) flag(ctx, film.flag, t, look.frame === "circle" ? 210 : 190, 620, 420); ctx.save(); ctx.translate(706, 1046); host(ctx, t, talk, { shirt: SHIRTS[look.shirt], wave: true }); ctx.restore(); });
+  framed(ctx, look, () => { picture(ctx, look, art, t + 3, 0, s.camera === "close" ? "push" : s.camera); if (film.flag) flag(ctx, film.flag, t, look.frame === "circle" ? 210 : 190, 620, 420); ctx.save(); ctx.translate(706, 1046); host(ctx, t, talk, { shirt: SHIRTS[look.shirt], wave: true }); ctx.restore(); });
   captions(ctx, s.cap, s.sub, t, end ? 0.5 : -1, 1e9); if (end && film.ai) { ctx.save(); ctx.globalAlpha = 0.85 * at(t, 0.8, 0.3); text(ctx, "Voice: AI-generated", 540, 1566, "33px FilmSub", PAPER); ctx.restore(); }
 }
 function scene(ctx, film, s, t, arts, talk) {
   const { look } = film, last = film.parts.length - 1; backdrop(ctx, look, look.moods[s.i % 6], t); if (!s.i || s.i === last) return cover(ctx, film, s, t, arts[0], talk, s.i > 0);
-  dots(ctx, look, s.i, t); headline(ctx, look, s, t); framed(ctx, look, () => { picture(ctx, look, arts[s.i], t, s.beat); tag(ctx, look, s.tag, t, 1.1, s.beat); tag(ctx, look, s.tag2, t, s.beat + 0.25); }); badge(ctx, 128, 1222, back(at(t, 0.3, 0.4)), t, talk, SHIRTS[look.shirt], ACCENTS[look.accent]); captions(ctx, s.cap, s.sub, t, 0.4, s.beat); captions(ctx, s.cap2, s.sub2, t, s.beat + 0.12, 1e9);
+  dots(ctx, look, s.i, t); headline(ctx, look, s, t); framed(ctx, look, () => { picture(ctx, look, arts[s.i], t, s.beat, s.camera); tag(ctx, look, s.tag, t, 1.1, s.beat); tag(ctx, look, s.tag2, t, s.beat + 0.25); }); badge(ctx, 128, 1222, back(at(t, 0.3, 0.4)), t, talk, SHIRTS[look.shirt], ACCENTS[look.accent]); captions(ctx, s.cap, s.sub, t, 0.4, s.beat); captions(ctx, s.cap2, s.sub2, t, s.beat + 0.12, 1e9);
 }
 /** One frame. The next scene opens as a circle from the middle of the picture. */
 export function drawFilm(ctx, film, time, arts) {
@@ -115,10 +120,10 @@ function effects(mix, film) {
 }
 async function soundtrack(film, track) {
   const music = await decode(await (await fetch(`music/${track}-30.mp4`)).arrayBuffer());
-  return mixdown(film.total, film.line ? [{ at: LEAD, end: LEAD + film.line.duration, line: film.line }] : [], (mix, to) => {
+  return level(await mixdown(film.total, film.line ? [{ at: LEAD, end: LEAD + film.line.duration, line: film.line }] : [], (mix, to) => {
     effects(mix, film); const fade = 1, every = music.duration - fade; for (let t = 0, n = 0; t < film.total; t += every, n++) { const s = mix.createBufferSource(), g = mix.createGain(); s.buffer = music; if (n) { g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1, t + fade); } g.gain.setValueAtTime(1, t + every); g.gain.linearRampToValueAtTime(0, t + music.duration); s.connect(g).connect(to); s.start(t); }
     to.gain.setValueAtTime(1, Math.max(0, film.total - 0.9)); to.gain.linearRampToValueAtTime(0, film.total);
-  });
+  }));
 }
 /** Everything the film needs besides its pictures. */
 const staged = async ({ scenes, take, speed, look, country, ai = true }) => Object.assign(direct(scenes, take, speed), { look, ai, flag: await flagOf(country) });
@@ -128,20 +133,26 @@ export async function preview(canvas, { arts, track, only, ...plan }, onEnd) {
   const from = only == null ? 0 : film.parts[only].start, to = only == null ? film.total : from + film.parts[only].len, full = await soundtrack(film, track), cut = new AudioBuffer({ length: Math.max(1, Math.round((to - from) * full.sampleRate)), numberOfChannels: 2, sampleRate: full.sampleRate }); for (const c of [0, 1]) cut.copyToChannel(full.getChannelData(c).subarray(Math.round(from * full.sampleRate), Math.round(from * full.sampleRate) + cut.length), c);
   const heard = await listen(cut); let on = true; const stop = () => { if (!on) return; on = false; heard.stop(); onEnd?.(); }, tick = () => { if (!on) return; const t = heard.now(); if (!canvas.isConnected || t >= to - from) return stop(); ctx.setTransform(0.5, 0, 0, 0.5, 0, 0); drawFilm(ctx, film, Math.min(from + Math.max(0, t), to - 0.001), arts); requestAnimationFrame(tick); }; tick(); return stop;
 }
-/** Makes the finished MP4, and keeps one still per scene for the quality check. */
+/** What the narration measures: words a second in each scene, and the longest silence in it. */
+function heard(film) {
+  const { line, parts } = film; if (!line) return null; const d = line.getChannelData(0), step = Math.round(line.sampleRate / 50), loud = []; for (let i = 0; i + step <= d.length; i += step) { let s = 0; for (let j = i; j < i + step; j += 2) s += d[j] ** 2; loud.push(Math.sqrt(s / (step / 2))); }
+  const floor = loud.reduce((a, b) => Math.max(a, b), 0) * 0.04; let run = 0, silence = 0; for (const x of loud.slice(0, loud.findLastIndex((x) => x > floor))) { run = x > floor ? 0 : run + 1; silence = Math.max(silence, run / 50); }
+  const words = parts.map((s) => plain(s.say).split(" ").length), rates = parts.map((s, i) => { const a = Math.max(0, Math.round((s.start + s.offset - LEAD) * 50)), b = i < parts.length - 1 ? Math.round((s.start + s.len - LEAD) * 50) : loud.length, n = loud.slice(a, b).filter((x) => x > floor).length / 50; return Math.round((words[i] / Math.max(0.5, n)) * 10) / 10; }); return { silence: Math.round(silence * 100) / 100, rates, words: words.reduce((a, b) => a + b, 0) };
+}
+/** Makes the finished MP4 and measures it. */
 export async function makeFilm({ arts, track, onProgress, signal, ...plan }) {
   if (!(await canMakeVideo())) throw new Problem("This browser cannot make videos. Open the studio in a current Chrome or Edge on a computer."); if (!(await canAddVoice())) throw new Problem("This browser cannot save a voice into a video. Open the studio in Chrome or Edge on Windows or Mac.");
-  await loadFont(); const film = await staged(plan), canvas = document.createElement("canvas"); canvas.width = W; canvas.height = H; const ctx = canvas.getContext("2d", { alpha: false }), sound = await soundtrack(film, track), stills = [];
+  await loadFont(); const film = await staged(plan), canvas = document.createElement("canvas"); canvas.width = W; canvas.height = H; const ctx = canvas.getContext("2d", { alpha: false }), sound = await soundtrack(film, track);
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target: new BufferTarget() }), video = new CanvasSource(canvas, { codec: "avc", bitrate: 2.7e6, keyFrameInterval: 2 }), audio = new AudioBufferSource({ codec: CODEC, bitrate: 160_000 }); output.addVideoTrack(video, { frameRate: FPS }); output.addAudioTrack(audio); await output.start();
-  const frames = Math.round(film.total * FPS), wanted = new Map(film.parts.map((s) => [Math.min(frames - 12, Math.round((s.start + (s.i ? s.len * 0.86 : 0.5)) * FPS)), s.i])); let thumb;
+  const frames = Math.round(film.total * FPS), cover = Math.min(frames - 1, Math.round(0.5 * FPS)); let thumb;
   try {
     const heard = audio.add(sound).then(() => audio.close()); heard.catch(() => {});
     for (let f = 0; f < frames; f++) {
       if (signal?.aborted) throw Object.assign(new Error("Stopped"), { code: "cancelled" }); drawFilm(ctx, film, f / FPS, arts); await video.add(f / FPS, 1 / FPS);
-      if (wanted.has(f)) { const c = document.createElement("canvas"); c.width = 540; c.height = 960; c.getContext("2d").drawImage(canvas, 0, 0, 540, 960); stills.push(c); if (!wanted.get(f)) thumb = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.86)); }
+      if (f === cover) { const c = document.createElement("canvas"); c.width = 540; c.height = 960; c.getContext("2d").drawImage(canvas, 0, 0, 540, 960); thumb = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.86)); }
       if (f % 6 === 0) { onProgress?.(f / frames); await breathe(); }
     }
     video.close(); await heard; await output.finalize();
   } catch (e) { if (output.state !== "finalized") await output.cancel().catch(() => {}); throw e; }
-  const blob = new Blob([output.target.buffer], { type: "video/mp4" }); return { blob, thumb, stills, starts: film.parts.map((s) => s.start), ...(await inspect(blob, film.total)) };
+  const blob = new Blob([output.target.buffer], { type: "video/mp4" }); return { blob, thumb, starts: film.parts.map((s) => s.start), sound: { ...loudness(sound), ...heard(film) }, ...(await inspect(blob, film.total)) };
 }

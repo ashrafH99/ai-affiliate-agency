@@ -21,8 +21,8 @@ function start() {
 }
 const ended = (t) => (/[.!?…,;:]$/.test(t) ? t : `${t}.`);
 /** Reads every line as one flowing narration. The voice speaks several sentences in one breath, so its tone carries on from line to line. */
-export async function speak(id, says, language, delivery, signal, onShare) {
-  const [speed, pause] = PACE[delivery] ?? PACE.conversational, parts = [[]]; let size = 0; for (const t of says.map(ended)) { if (size && size + t.length > PIECE) { parts.push([]); size = 0; } parts.at(-1).push(t); size += t.length + 1; }
+export async function speak(id, says, language, delivery, signal, onShare, aloud = (t) => t) {
+  const [speed, pause] = PACE[delivery] ?? PACE.conversational, parts = [[]]; let size = 0; for (const t of says.map((x) => ended(aloud(x)))) { if (size && size + t.length > PIECE) { parts.push([]); size = 0; } parts.at(-1).push(t); size += t.length + 1; }
   const shares = parts.map(() => 0), mine = []; let stop; const halt = new Promise((_, no) => { stop = () => { mine.forEach((n) => waiting.delete(n)); lost(); no({ code: "cancelled" }); }; }); halt.catch(() => {}); if (signal?.aborted) { stop(); return halt; } signal?.addEventListener("abort", stop, { once: true });
   let sounds; try {
     sounds = await Promise.race([halt, Promise.all(parts.map((p, i) => new Promise((yes, no) => { const n = ++count; mine.push(n); waiting.set(n, { yes, no, share: (x) => { shares[i] = x; onShare?.(shares.reduce((a, b) => a + b, 0) / parts.length); } }); try { start(); team[i % team.length].postMessage({ n, index: NARRATORS[id].index, language, text: p.join(" "), speed }); } catch { lost(); } })))]);

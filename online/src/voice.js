@@ -90,3 +90,21 @@ export async function mixdown(duration, said, music) {
   });
   return mix.startRendering();
 }
+
+/** Loudness as broadcasters measure it (ITU-R BS.1770, gated), in LUFS, and the highest peak in dB. The mix is 48 kHz. */
+export function loudness(b) {
+  const n = b.length, hop = Math.round(b.sampleRate * 0.1), power = new Float64Array(Math.floor(n / hop)); let peak = 0;
+  for (let c = 0; c < b.numberOfChannels; c++) {
+    const d = b.getChannelData(c); let x1 = 0, x2 = 0, y1 = 0, y2 = 0, z1 = 0, z2 = 0;
+    for (let i = 0; i < power.length * hop; i++) {
+      const x = d[i], y = 1.53512485958697 * x - 2.69169618940638 * x1 + 1.19839281085285 * x2 + 1.69065929318241 * y1 - 0.73248077421585 * y2, z = y - 2 * y1 + y2 + 1.99004745483398 * z1 - 0.99007225036621 * z2;
+      x2 = x1; x1 = x; y2 = y1; y1 = y; z2 = z1; z1 = z; power[Math.floor(i / hop)] += (z * z) / hop; const a = x < 0 ? -x : x; if (a > peak) peak = a;
+    }
+  }
+  const db = (p) => -0.691 + 10 * Math.log10(p || 1e-12), blocks = []; for (let i = 0; i + 4 <= power.length; i++) blocks.push((power[i] + power[i + 1] + power[i + 2] + power[i + 3]) / 4); const mean = (a) => a.reduce((s, x) => s + x, 0) / (a.length || 1), on = blocks.filter((p) => db(p) > -70), gate = db(mean(on)) - 10;
+  return { lufs: Math.round(db(mean(on.filter((p) => db(p) > gate))) * 10) / 10, peak: Math.round(20 * Math.log10(peak || 1e-6) * 10) / 10 };
+}
+/** Brings a finished mix to the loudness of the CEO's own videos, without letting a peak clip. */
+export function level(b, target = -14, top = -1.4) {
+  const { lufs, peak } = loudness(b), k = 10 ** (Math.min(target - lufs, top - peak) / 20); if (lufs < -60 || Math.abs(k - 1) < 0.01) return b; for (let c = 0; c < b.numberOfChannels; c++) { const d = b.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] *= k; } return b;
+}
