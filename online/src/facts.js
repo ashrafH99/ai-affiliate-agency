@@ -1,4 +1,4 @@
-// The production of one approved video. Aina researches, Farah checks the facts, Sofea writes, Danial directs, Kavin records, draws and edits, and Farah decides whether it may leave.
+// The production of one video. Aina researches, Farah checks the facts, Sofea writes, Danial directs, Kavin records, draws and edits, and Farah decides whether it may leave.
 import { readArt } from "./art.js";
 import { Problem, TEAM, ai, assets, data, drop, explain, isFacts, list, log, num, put, store, str, today } from "./core.js";
 import { ACCENTS, CAMERAS, FRAMES, MOODS, PATTERNS, SHIRTS, direct, lookOf, makeFilm } from "./film.js";
@@ -7,11 +7,15 @@ import { NARRATORS, OWN, fitting, speak } from "./narrators.js";
 import { loadFont, plain } from "./studio.js";
 import { packLine, unpackLine } from "./voice.js";
 import { review } from "./quality.js";
-import { ask, counted, job, notify, optional, search, step, twice, write } from "./work.js";
+import { freeDay, syncVideo } from "./plan.js";
+import { close, huddle } from "./team.js";
+import { ask, counted, job, notify, optional, other, search, step, twice, write } from "./work.js";
 
-export const STEPS = [["Research", "researcher"], ["Fact check", "content"], ["Script and posting texts", "copywriter"], ["Creative direction", "creative"], ["Narration", "producer"], ["Pictures", "producer"], ["Video", "producer"], ["Final approval", "content"]];
+/** The stages of one video, in order: a key, the name, who does it. */
+export const STAGES = [["idea", "Research", "researcher"], ["agreed", "Team discussion", "analyst"], ["facts", "Fact check", "content"], ["script", "Script and posting texts", "copywriter"], ["direction", "Creative direction", "creative"], ["voice", "Narration", "producer"], ["pictures", "Pictures", "producer"], ["video", "Video rendering", "producer"], ["stored", "Video download", "producer"], ["approval", "Farah's approval", "content"], ["slot", "Scheduling", "analyst"]];
+export const STEPS = STAGES.map(([, name, who]) => [name, who]);
 export const DELIVERIES = { conversational: ["Natural and conversational"], enthusiastic: ["Lively"], documentary: ["Documentary"], calm: ["Calm"] };
-const [SHORT, LONG] = LIMITS.seconds, WORDS = LIMITS.words, ROUNDS = 2;
+const [SHORT, LONG] = LIMITS.seconds, WORDS = LIMITS.words, ROUNDS = 5, DAILY = 12;
 const words = (t) => plain(t).split(" ").filter(Boolean).length;
 export const facts = () => [...data.videos.values()].filter(isFacts).sort((a, b) => b.created - a.created);
 export const ownVideos = () => [...data.videos.values()].filter((v) => v.kind === "mine").sort((a, b) => b.created - a.created);
@@ -22,8 +26,11 @@ export const queue = () => facts().filter((v) => v.stage === "approved").sort((a
 export const completed = () => facts().filter((v) => v.stage === "completed");
 const dayOf = (t) => new Date(t).toLocaleDateString("en-CA", { timeZone: "Asia/Kuala_Lumpur" });
 export const madeToday = () => completed().find((v) => dayOf(v.finished) === today());
-/** How far a video has come, 0 to 8. A step counts only when all before it are done. */
-export const reached = (v) => { if (v.stage === "completed" && !v.stale && !v.held) return 8; const n = [v.candidates || v.facts, v.facts, v.script && v.captions, v.direction || v.drawn, v.voiced, v.drawn, v.asset && !v.stale, v.qc?.approved].findIndex((x) => !x); return n < 0 ? 8 : n; };
+/** How far a video has come, counted in stages. A stage counts only when all before it are done. */
+export const reached = (v) => { const made = v.asset && !v.stale, n = [true, v.approved || v.stage === "completed", v.facts, v.script && v.captions, v.direction || v.drawn, v.voiced, v.drawn, made || v.rendered, made, made && (v.qc?.approved || v.overruled), v.slot || v.published].findIndex((x) => !x); return n < 0 ? STAGES.length : n; };
+/** Writes down when a stage started, finished or failed, and how often it was tried. */
+export function mark(v, key, status, error = "") { const was = v.steps?.[key] ?? {}, now = Date.now(); v.steps = { ...v.steps, [key]: { ...was, status, ...(status === "doing" ? { from: now, runs: (was.runs ?? 0) + 1, error: "" } : { at: now, error }) } }; }
+const doing = (v) => STAGES.find(([k]) => v.steps?.[k]?.status === "doing")?.[0];
 
 /* Not repeating ourselves */
 const COMMON = new Set("the a an of in on to and or for with that you your will things thing facts fact about know knew didn never world most five incredible amazing surprising strange strangest unbelievable from are is was were have has had their they this these its not than more no but who what why how".split(" "));
@@ -34,7 +41,7 @@ const samePage = (u) => { try { const x = new URL(u); return `${x.hostname.repla
 export const real = (urls, found) => { const all = new Map(found.map((f) => [samePage(f.url), f])); return [...new Map(list(urls).map((u) => all.get(samePage(str(u?.url ?? u, 600)))).filter(Boolean).map((f) => [samePage(f.url), f])).values()]; };
 
 /* Working together */
-let post = () => {}; /** Where a note from one colleague to another also goes: the team group. */
+let post = async () => {}; /** Where a note from one colleague to another also goes: the team group. */
 export const onNote = (f) => (post = f);
 /** One colleague hands work to another, or sends it back. It is kept with the video and shown in the team group. */
 export async function tell(v, from, to, text) { const t = str(text, 500); if (!t) return; v.notes = [...list(v.notes), { from, to, text: t, at: Date.now() }].slice(-30); await post(from, `${TEAM[to] ? `${TEAM[to].name}, ` : ""}${t}`); }
@@ -45,8 +52,8 @@ const strategy = (v) => (v.review ? `Mei Ling's strategy: ${v.review.angle} What
 /* Research and the second check */
 const known = (v) => [...DONE.flatMap(([c, f]) => f.split("; ").map((x) => `${c}: ${x}`)), ...facts().filter((x) => x !== v && x.facts).flatMap((x) => x.facts.map((f) => f.text))];
 async function research(v, signal, need = 8, avoid = []) {
-  step(`Aina is researching "${v.title}"`); const { value, found } = await twice(() => search("researcher", `The CEO approved this video: "${v.title}". ${v.about}\nIdeas so far: ${v.points.join(" | ")}
-${strategy(v)}${wishes(v)}Search the web and collect ${need} facts for it that would surprise people. Check the ideas above first and keep the ones that hold up. Prefer official bodies, museums, universities, encyclopedias, scientific journals and established news. Use the newest figure you can find, and say its year when it changes over time. Each fact must stand alone, be about a different thing, and be stated by the page you give.${avoid.length ? `\nDo not use these: ${avoid.join(" | ")}` : ""}
+  step(`Aina is researching "${v.title}"`); const { value, found } = await twice(() => search("researcher", `We are making this video: "${v.title}". ${v.about}\nIdeas so far: ${v.points.join(" | ")}
+${strategy(v)}${v.better ? `The team agreed to make it stronger like this: ${v.better}\n` : ""}${wishes(v)}Search the web and collect ${need} facts for it that would surprise people. Check the ideas above first and keep the ones that hold up. Prefer official bodies, museums, universities, encyclopedias, scientific journals and established news. Use the newest figure you can find, and say its year when it changes over time. Each fact must stand alone, be about a different thing, and be stated by the page you give.${avoid.length ? `\nDo not use these: ${avoid.join(" | ")}` : ""}
 Return only JSON: {"facts":[{"label":"the subject, 1 to 3 words","text":"the fact in one or two exact sentences, with figures in digits","urls":["1 to 3 exact pages you found that state it"]}]}`, signal));
   return list(value?.facts).map((f) => ({ label: str(f?.label, 40), text: str(f?.text, 400), sources: real(f?.urls, found) })).filter((f) => f.label && f.text && f.sources.length && !known(v).some((k) => alike(k, f.text) > 0.8) && !avoid.some((k) => alike(k, f.text) > 0.8));
 }
@@ -122,8 +129,9 @@ camera, for each scene: ${Object.entries(CAMERAS).map(([k, t]) => `${k} (${t})`)
 The design comes from the studio's set. It should suit the topic, and differ from our last videos: ${completed().filter((x) => x !== v).slice(0, 4).map((x) => (x.look ? `${x.title}: ${x.look.frame}, ${x.look.accent}` : "")).filter(Boolean).join("; ") || "none yet"}.
 frame, the shape around the pictures: ${FRAMES.join(", ")}. pattern, faint in the background: ${PATTERNS.join(", ")}. accent: ${Object.keys(ACCENTS).join(", ")}. shirt, which the presenter wears: ${Object.keys(SHIRTS).join(", ")}. moods, the background of scenes 0 to 5, six different ones: ${Object.keys(MOODS).join(", ")}.
 music: ${TRACKS.map((t, i) => `${i} is ${t}`).join(", ")}.
-Return only JSON: {"problems":[{"scene":1,"problem":"what is weak and what you want instead, one or two sentences"}],"concept":"the visual idea of the whole video, one or two sentences","mood":"three or four words","frame":"","pattern":"","accent":"","shirt":"","moods":["","","","","",""],"music":0,"scenes":[{"scene":0,"picture":"","camera":"push","purpose":"what this scene does for the story, a few words"}],"brief":"your message to Kavin, two or three sentences in your own voice: what matters most in this one"}`;
-  const read = (r) => ({ problems: list(r?.problems).map((p) => ({ scene: num(p?.scene, 0, 6), problem: str(p?.problem, 300) })).filter((p) => p.scene != null && p.problem).slice(0, 3), concept: str(r?.concept, 500), mood: str(r?.mood, 80), brief: str(r?.brief, 600), music: num(r?.music, 0, 3) ?? 0, look: lookOf(r ?? {}, [...v.id].reduce((a, c) => a + c.charCodeAt(0), 0)), scenes: [0, 1, 2, 3, 4, 5].map((i) => { const x = list(r?.scenes).find((y) => Number(y?.scene) === i); return { picture: str(x?.picture, 900), camera: Object.hasOwn(CAMERAS, x?.camera) ? x.camera : "push", purpose: str(x?.purpose, 160) }; }) });
+delivery, how the narrator reads this one, agreed with Kavin. It should fit the topic: ${Object.entries(DELIVERIES).map(([k, [t]]) => `${k} (${t.toLowerCase()})`).join(", ")}. The CEO's own videos are lively, so choose something else only when the topic asks for it.
+Return only JSON: {"delivery":"","problems":[{"scene":1,"problem":"what is weak and what you want instead, one or two sentences"}],"concept":"the visual idea of the whole video, one or two sentences","mood":"three or four words","frame":"","pattern":"","accent":"","shirt":"","moods":["","","","","",""],"music":0,"scenes":[{"scene":0,"picture":"","camera":"push","purpose":"what this scene does for the story, a few words"}],"brief":"your message to Kavin, two or three sentences in your own voice: what matters most in this one"}`;
+  const read = (r) => ({ problems: list(r?.problems).map((p) => ({ scene: num(p?.scene, 0, 6), problem: str(p?.problem, 300) })).filter((p) => p.scene != null && p.problem).slice(0, 3), concept: str(r?.concept, 500), mood: str(r?.mood, 80), delivery: Object.hasOwn(DELIVERIES, r?.delivery) ? r.delivery : "", brief: str(r?.brief, 600), music: num(r?.music, 0, 3) ?? 0, look: lookOf(r ?? {}, [...v.id].reduce((a, c) => a + c.charCodeAt(0), 0)), scenes: [0, 1, 2, 3, 4, 5].map((i) => { const x = list(r?.scenes).find((y) => Number(y?.scene) === i); return { picture: str(x?.picture, 900), camera: Object.hasOwn(CAMERAS, x?.camera) ? x.camera : "push", purpose: str(x?.purpose, 160) }; }) });
   const ok = (d) => d.concept && d.brief && d.scenes.every((s) => s.picture) && new Set(d.scenes.map((s) => s.picture.toLowerCase())).size === 6; let d = read(await twice(() => ask("creative", brief, signal))); if (!ok(d)) d = read(await twice(() => ask("creative", `${brief}\nYour last answer was incomplete. Give all six scenes, each with a different picture, the concept and the brief.`, signal))); if (!ok(d)) throw new Problem("Danial's direction came back incomplete. Try again."); return d;
 }
 /** Script to direction, with one real round of changes between Danial and Sofea. */
@@ -131,7 +139,7 @@ async function directed(v, signal, keep) {
   let d = await direction(v, signal); if (d.problems.length) {
     const note = d.problems.map((p) => `scene ${p.scene}: ${p.problem}`).join("; "); await tell(v, "creative", "copywriter", `not there yet. ${d.problems.map((p) => p.problem).join(" ")}`); await keep(); v.script = await script(v, signal, note, "Danial, the Creative Director,"); v.recaption = true; await tell(v, "copywriter", "creative", `fair. I changed ${d.problems.length === 1 ? "that scene" : "those scenes"}, have another look.`); d = await direction(v, signal, true);
   }
-  for (const [i, s] of d.scenes.entries()) Object.assign(v.script.scenes[i], { picture: s.picture, camera: s.camera, purpose: s.purpose }); v.look = d.look; v.direction = { concept: d.concept, mood: d.mood, brief: d.brief, music: d.music, at: Date.now() }; await tell(v, "creative", "producer", d.brief); log("creative", `Directed "${v.title}"`);
+  for (const [i, s] of d.scenes.entries()) Object.assign(v.script.scenes[i], { picture: s.picture, camera: s.camera, purpose: s.purpose }); v.look = d.look; v.direction = { concept: d.concept, mood: d.mood, brief: d.brief, music: d.music, at: Date.now() }; if (d.delivery && !v.chosen && !v.voiced) { v.delivery = d.delivery; v.cast = Date.now(); } await tell(v, "creative", "producer", d.brief); log("creative", `Directed "${v.title}"`);
 }
 
 /* Pictures */
@@ -216,68 +224,96 @@ Return only JSON: {"title":"an engaging title for the video, at most 70 characte
 export async function recaption(v, wish, signal) { const before = counted(); v.captions = await caption(v, signal, wish || "a clearly different version"); v.recaption = false; v.replies = (v.replies ?? 0) + counted() - before; await put("videos", v); }
 
 /* Farah sends work back */
-/** Each problem goes to the person responsible, who really does it again. Returns nothing: what must be remade is marked on the video. */
+/** The team talks it through, and each task is really done by the person it was given to. What must be remade is marked on the video. */
 async function correct(v, signal, keep) {
-  const todo = v.qc.problems.filter((p) => p.serious), of = (who) => todo.filter((p) => p.who === who), scenes = v.script.scenes; for (const who of new Set(todo.map((p) => p.who))) await tell(v, "content", who, of(who).slice(0, 3).map((p) => `${p.area === "posting" ? "" : `${SCENES(p.scene)}: `}${p.problem} ${p.fix}`).join(" ")); await keep();
-  for (const p of of("researcher")) { const s = scenes[p.scene], f = s?.role === "fact" ? v.facts[s.fact] : null; if (!f) { p.who = "copywriter"; continue; } step(`Aina is checking the fact in scene ${p.scene} again`); const { good, bad } = await verify(v, [f], signal); if (!good.length) { v.dropped = [...list(v.dropped), ...bad].slice(-12); v.facts.splice(s.fact, 1); if (v.facts.length < 5) { Object.assign(v, { again: v.facts, facts: null, candidates: null }); } Object.assign(v, { script: null, captions: null, direction: null, drawn: 0, voiced: false, stale: Boolean(v.asset) }); await tell(v, "researcher", "content", `you were right, it does not hold up. I took it out and we need a new scene.`); return; } Object.assign(f, good[0], { label: f.label }); await tell(v, "researcher", "content", `checked ${f.label} again with another source. It stands as: ${f.text}`); p.who = "copywriter"; }
-  const write = of("copywriter").filter((p) => p.area !== "posting"), posting = of("copywriter").filter((p) => p.area === "posting");
-  if (write.length > 2 || write.some((p) => p.area === "measured")) { const old = scenes, next = await script(v, signal, write.map((p) => `scene ${p.scene}: ${p.problem} ${p.fix}`).join("; "), "Farah, the Quality Controller,"); carry(old, next.scenes); v.script = next; v.recaption = true; } else for (const p of write) await rephrase(v, p.scene, `${p.problem} ${p.fix}`, signal);
-  if (posting.length) v.captions = await caption(v, signal, posting.map((p) => `${p.problem} ${p.fix}`).join("; "));
-  for (const p of [...of("creative"), ...of("producer").filter((x) => x.area === "picture")]) { const i = Math.min(5, p.scene), s = v.script.scenes[i]; if (!s?.picture || s.sent) continue; if (p.who === "creative" || s.redrawn || s.picture.length > 420) { s.picture = await replan(v, i, `${p.problem} ${p.fix}`, signal); delete s.redrawn; } else { s.redrawn = true; loaded.delete(artId(v, i)); await drop("art", artId(v, i)).catch(() => {}); } s.sent = `${p.problem} ${p.fix}`; v.drawn = 0; }
-  if (of("producer").some((p) => p.area === "voice" || /pause|pace/.test(p.problem))) { await clearTake(`${v.id}-voice`); v.voiced = false; v.soundsFor = ""; v.soundNote = of("producer").filter((p) => p.area === "voice").map((p) => p.problem).join(" "); }
-  v.stale = Boolean(v.asset); v.voiced &&= Boolean(await loadTake(v).catch(() => null)); await keep();
+  const tasks = v.plan?.length ? v.plan.map((id) => data.tasks.get(id)).filter((t) => t?.status === "doing") : [], todo = v.plan?.length ? tasks : await huddle(v, signal); v.plan = todo.map((t) => t.id); await keep();
+  const by = (...k) => todo.filter((t) => t.status === "doing" && k.includes(t.kind)), at = (t) => t.scene ?? 0; let scenes = v.script.scenes;
+  for (const t of by("facts")) { const s = scenes[at(t)], f = s?.role === "fact" ? v.facts[s.fact] : null; if (!f) { t.kind = "text"; continue; } step(`Aina is checking the fact in scene ${at(t)} again`); const { good, bad } = await verify(v, [f], signal); if (!good.length) { v.dropped = [...list(v.dropped), ...bad].slice(-12); t.kind = "swap"; await tell(v, "researcher", "content", `you were right, ${f.label} does not hold up. I'm taking it out and finding another one.`); continue; } Object.assign(f, good[0], { label: f.label }); await rephrase(v, at(t), `The checked fact is now: ${f.text} ${t.text}`, signal); await close(t, `Checked again. It stands as: ${f.text}`); await keep(); }
+  for (const t of by("swap").sort((a, b) => at(b) - at(a))) { if (scenes[at(t)]?.role !== "fact" || !(await swap(v, at(t), t.text, signal))) { t.kind = "idea"; continue; } scenes = v.script.scenes; await close(t, "Replaced by another checked fact."); await keep(); }
+  const write = by("text", "hook", "measured").filter((t) => t.to === "copywriter" || t.kind !== "measured");
+  if (write.length > 2 || write.some((t) => t.kind === "measured")) { const old = v.script.scenes, next = await script(v, signal, write.map((t) => `scene ${at(t)}: ${t.text}`).join("; "), "The team, after talking with Farah,"); carry(old, next.scenes); v.script = next; v.recaption = true; } else for (const t of write) await rephrase(v, at(t), t.text, signal);
+  for (const t of write) await close(t, "Rewritten."); if (write.length) await keep();
+  const posting = by("posting"); if (posting.length) { v.captions = await caption(v, signal, posting.map((t) => t.text).join("; ")); for (const t of posting) await close(t, "New posting texts written."); await keep(); }
+  for (const t of by("idea", "picture")) { const i = Math.min(5, at(t)), s = v.script.scenes[i]; if (!s?.picture || s.sent) { await close(t, "Covered by the new picture of this scene."); continue; } if (t.kind === "idea" || s.redrawn || s.picture.length > 420) { s.picture = await replan(v, i, t.text, signal); delete s.redrawn; } else { s.redrawn = true; loaded.delete(artId(v, i)); await drop("art", artId(v, i)).catch(() => {}); } s.sent = t.text; v.drawn = 0; await close(t, t.kind === "idea" ? `New idea for the picture: ${s.picture.slice(0, 200)}` : "Sent to be drawn again."); }
+  const again = by("voice"); if (again.length) { await clearTake(`${v.id}-voice`); v.voiced = false; v.soundsFor = ""; v.soundNote = again.map((t) => t.text).join(" "); for (const t of again) await close(t, "Recording it again."); }
+  for (const t of todo.filter((x) => x.status === "doing")) await close(t, "Cutting it again."); v.stale = Boolean(v.asset); v.voiced &&= Boolean(await loadTake(v).catch(() => null)); delete v.plan; await keep();
+}
+/** One fact leaves the video and another checked one takes its place. The other scenes keep their pictures. */
+async function swap(v, i, wish, signal) {
+  const S = v.script.scenes, gone = S[i].fact, was = v.facts[gone]; if (v.facts.length < 6) { const avoid = [...v.facts, ...list(v.dropped)].map((f) => f.text), next = await research(v, signal, 4, avoid); if (!next.length) return false; const { good } = await verify(v, next, signal); if (!good.length) return false; v.facts.push(...good.sort((a, b) => b.surprise - a.surprise).slice(0, 2)); }
+  v.facts.splice(gone, 1); v.dropped = [...list(v.dropped), { text: was.text, note: "Swapped for another fact by the team." }].slice(-12); for (const s of S) if (s.role === "fact") s.fact = s.fact === gone ? -1 : s.fact - (s.fact > gone ? 1 : 0); const kept = S.filter((s) => s.fact >= 0).map((s) => s.fact + 1), old = S.map((s) => ({ ...s }));
+  const next = await script(v, signal, `scene ${i}, about ${was.label}, is taken out. Use another checked fact in its place and keep the facts numbered ${kept.join(", ")}, with their words. ${wish}`, "The team"); carry(old, next.scenes); v.script = next; v.recaption = true; v.drawn = 0; return true;
 }
 const SCENES = (i) => (!i ? "Opening" : i === 6 ? "Ending" : `Fact ${i}`);
 /** Scenes whose fact stayed keep their direction, so only what changed is drawn again. */
 const carry = (old, next) => { for (const x of next) { const was = old.find((y) => y.role === x.role && y.fact === x.fact); if (was) Object.assign(x, { picture: was.picture, camera: was.camera, purpose: was.purpose }); } };
 
 /* Production */
-/** Makes an approved video. Every finished step is saved, so trying again carries on where it stopped. It counts as completed only when Farah approves it. */
+/** When a stopped video is taken up again without anybody pressing a button. */
+const LATER = [10, 30, 120, 360, 720];
+export const ready = (v) => !v.paused && !v.waits && !(v.retry > Date.now());
+/** Makes an agreed video and keeps improving it until Farah approves it. Every finished step is saved, so it always carries on where it stopped. */
 export async function produce(v, signal) {
-  if (!["approved", "completed"].includes(v.stage)) throw new Problem("Approve this idea first. Nothing is made without your approval."); const before = counted(); v.failed = ""; v.held = false; v.started ??= Date.now(); const keep = async () => { await put("videos", v); notify(); };
+  if (!["approved", "completed"].includes(v.stage)) throw new Problem("The team has not agreed on this idea yet."); const before = counted(); v.failed = ""; v.held = false; delete v.paused; delete v.retry; v.started ??= Date.now(); const keep = async () => { await put("videos", v); await syncVideo(v); notify(); };
   try {
-    await keep(); if (v.asset && v.qc && !v.qc.approved && (!v.stale || v.fixing)) { delete v.fixing; await correct(v, signal, keep); }
+    await keep(); if (v.asset && v.qc && !v.qc.approved && (!v.stale || v.fixing || v.plan?.length)) { await correct(v, signal, keep); delete v.fixing; await keep(); }
     for (let round = 0; ; round++) {
       if ((await work(v, signal, keep)) === "wait") { v.replies = (v.replies ?? 0) + counted() - before; await keep(); return v; }
-      if (!v.qc) { const was = v.lastQc; v.qc = was ? { ...was } : null; v.qc = await review(v, signal, round); delete v.lastQc; v.checked = (v.checked ?? 0) + 1; await tell(v, "content", v.qc.approved ? "producer" : "", v.qc.message); log("content", v.qc.approved ? `Approved "${v.title}"` : `Sent "${v.title}" back`); await keep(); }
+      if (!v.qc) { mark(v, "approval", "doing"); await keep(); const was = v.lastQc; v.qc = was ? { ...was } : null; let qc; try { qc = await review(v, signal, list(v.rounds).length); } catch (e) { v.qc = null; throw e; } v.qc = qc; delete v.lastQc; v.checked = (v.checked ?? 0) + 1; v.checks = [...list(v.checks).filter((t) => t > Date.now() - 864e5), Date.now()]; mark(v, "approval", v.qc.approved ? "done" : "back"); if (v.qc.approved) await tell(v, "content", "producer", v.qc.message); log("content", v.qc.approved ? `Approved "${v.title}"` : `Sent "${v.title}" back: ${v.qc.message}`); await keep(); }
       if (v.qc.approved) break;
-      if (round >= ROUNDS) { v.held = true; throw new Problem(`Farah has checked this ${round + 1} times and still does not approve it: ${v.qc.problems.filter((p) => p.serious).map((p) => p.problem).slice(0, 3).join(" ")} Try again for another round of corrections, or accept it as it is.`); }
+      const today = list(v.checks).filter((t) => t > Date.now() - 864e5).length;
+      if (round >= ROUNDS || today >= DAILY) { v.held = true; v.retry = today >= DAILY ? Math.min(...v.checks) + 864e5 : Date.now() + 60 * 60_000; throw new Problem(`Farah has checked it ${v.checked} times and it is still not good enough: ${v.qc.message} The team takes a break, so this one video does not use up your Claude plan, and goes on by itself later.`); }
       await correct(v, signal, keep);
     }
-    v.stage = "completed"; v.finished ??= Date.now(); v.replies = (v.replies ?? 0) + counted() - before; await keep(); return v;
-  } catch (e) { v.replies = (v.replies ?? 0) + counted() - before; if (e?.code !== "cancelled") v.failed = explain(e); await put("videos", v).catch(() => {}); throw e; }
+    v.stage = "completed"; v.finished ??= Date.now(); delete v.tries; await planSlot(v); v.replies = (v.replies ?? 0) + counted() - before; await keep(); return v;
+  } catch (e) {
+    v.replies = (v.replies ?? 0) + counted() - before; if (e?.code === "cancelled") { if (signal?.reason === "elsewhere") throw e; v.paused = true; const k = doing(v); if (k) mark(v, k, "stopped"); }
+    else { v.failed = explain(e); const k = doing(v); if (k) mark(v, k, "failed", v.failed); if (!v.held) { v.tries = (v.tries ?? 0) + 1; v.retry = Date.now() + LATER[Math.min(v.tries, LATER.length) - 1] * 60_000; } }
+    await put("videos", v).then(() => syncVideo(v)).catch(() => {}); throw e;
+  }
 }
+
+/* The publishing calendar */
+const clock = (t) => new Date(t).toLocaleTimeString("en-GB", { timeZone: "Asia/Kuala_Lumpur", hour: "2-digit", minute: "2-digit" });
+/** One video a day, on the first free day. Everything approved by Farah gets a place by itself, and never two. */
+export async function planSlot(v) {
+  if (v.published || (v.slot && (v.ok || v.slot >= today()))) return; const again = v.slot, at = data.settings.postAt || "19:00", first = clock(Date.now()) > at ? new Date(Date.parse(`${today()}T00:00:00Z`) + 864e5).toISOString().slice(0, 10) : today(), day = freeDay(v.target >= first ? v.target : first, v);
+  v.slot = day; v.target = day; v.slotAt = at; mark(v, "slot", "doing"); mark(v, "slot", "done"); if (!again) await tell(v, "analyst", "", `"${v.title}" is on the calendar for ${day} at ${at}. Now it only needs the CEO's yes.`); log("analyst", `${again ? "Moved" : "Scheduled"} "${v.title}" ${again ? "to" : "for"} ${day}, ${at}`, true, { kind: "slot", target: `video-${v.id}` });
+}
+/** Finished, approved by Farah, and waiting for the CEO. */
+export const toApprove = () => completed().filter((v) => v.qc?.approved && !v.ok && !v.published && !v.stale);
+export async function finalYes(v) { if (!v.qc?.approved || v.stale) throw new Problem("Farah has not approved this version yet."); v.ok = Date.now(); await planSlot(v); await put("videos", v); await syncVideo(v); log("content", `The CEO approved "${v.title}" for ${v.slot}`); }
+/** The CEO wants something changed. The team talks it over, changes it, and Farah checks it again. */
+export async function sendBack(v, wish) { const t = str(wish, 600); if (!t) throw new Problem("Say what should be different first."); if (!v.asset || !v.script) throw new Problem("Only a video the team made can be changed."); Object.assign(v, { stage: "approved", fixing: true, failed: "", held: false, asks: [...list(v.asks), { wish: t, at: Date.now() }].slice(-6), qc: { checks: v.qc?.checks ?? [], scores: v.qc?.scores ?? {}, approved: false, ceo: t, message: `The CEO wants changes: ${t}`, problems: [] } }); delete v.ok; delete v.retry; delete v.paused; delete v.plan; await put("videos", v); await syncVideo(v); log("content", `The CEO sent "${v.title}" back: ${t}`); }
 /** Work through the open tasks on a finished video, then let Farah check it again. Only after the CEO said so. */
 export async function fix(v, tasks, signal) {
-  if (!v.asset || !v.script) throw new Problem("Only a video the team made can be changed. Your own finished MP4s have no script or pictures in the studio to change."); const area = (t) => (t.to === "producer" ? (/voice|pronun|narrat|sound|audio|loud|pace|pause/i.test(t.text) ? "voice" : "picture") : t.to === "creative" ? "idea" : t.to === "researcher" ? "facts" : /caption|hashtag|pinned|call to action|title/i.test(t.text) && t.scene == null ? "posting" : "text"), todo = tasks.filter((t) => t.video === v.id && t.to !== "content"); if (!todo.length) throw new Problem("There are no open tasks for this video.");
-  v.qc = { ...(v.qc ?? { checks: [], scores: {} }), approved: false, round: 0, message: "", problems: todo.map((t) => ({ scene: t.scene ?? 0, area: area(t), who: t.to === "analyst" ? "copywriter" : t.to, serious: true, problem: t.text, fix: "" })) }; v.fixing = true; await put("videos", v); await produce(v, signal);
+  if (!v.asset || !v.script) throw new Problem("Only a video the team made can be changed. Your own finished MP4s have no script or pictures in the studio to change."); const kind = (t) => t.kind ?? (t.to === "producer" ? (/voice|pronun|narrat|sound|audio|loud|pace|pause/i.test(t.text) ? "voice" : "picture") : t.to === "creative" ? "idea" : t.to === "researcher" ? "facts" : /caption|hashtag|pinned|call to action|title/i.test(t.text) && t.scene == null ? "posting" : "text"), todo = tasks.filter((t) => t.video === v.id && t.to !== "content"); if (!todo.length) throw new Problem("There are no open tasks for this video.");
+  for (const t of todo) { t.kind = kind(t); t.status = "doing"; await put("tasks", t); } v.plan = todo.map((t) => t.id); v.stage = "approved"; delete v.ok; v.qc = { ...(v.qc ?? { checks: [], scores: {} }), approved: false, message: "", problems: todo.map((t) => ({ scene: t.scene ?? 0, area: t.kind, who: t.to, serious: true, problem: t.text, fix: "" })) }; v.fixing = true; await put("videos", v); await produce(v, signal);
 }
-/** The CEO overrules Farah. */
-export async function accept(v) { if (!v.asset || !v.held) throw new Problem("There is nothing to accept here."); Object.assign(v, { held: false, failed: "", stage: "completed", overruled: true }); v.finished ??= Date.now(); await put("videos", v); log("content", `The CEO accepted "${v.title}" with open notes`); }
 /** Everything up to the finished file. Only what is missing or marked as changed is made. */
 async function work(v, signal, keep) {
   if (!v.facts) {
-    let good = list(v.again), bad = list(v.dropped), next = v.candidates; for (let round = 0; round < 3 && good.length < 5; round++) { if (!next) next = await research(v, signal, round || good.length ? 6 : 8, [...good, ...bad].map((f) => f.text)); if (!next.length) { next = null; continue; } v.candidates = next; await keep(); const r = await verify(v, next, signal); good = [...good, ...r.good]; bad = [...bad, ...r.bad]; next = null; }
+    mark(v, "facts", "doing");     let good = list(v.again), bad = list(v.dropped), next = v.candidates; for (let round = 0; round < 3 && good.length < 5; round++) { if (!next) next = await research(v, signal, round || good.length ? 6 : 8, [...good, ...bad].map((f) => f.text)); if (!next.length) { next = null; continue; } v.candidates = next; await keep(); const r = await verify(v, next, signal); good = [...good, ...r.good]; bad = [...bad, ...r.bad]; next = null; }
     if (good.length < 5) { v.candidates = null; throw new Problem(`Only ${good.length} of the facts could be confirmed by a second source. A video needs five, so it was stopped. Try again, or drop this idea.`); }
-    v.facts = good.sort((a, b) => b.surprise - a.surprise).slice(0, 6); v.dropped = bad.slice(0, 8); delete v.again; await tell(v, "researcher", "copywriter", `${v.facts.length} facts are confirmed for this one. The strongest is ${v.facts[0].label}: ${v.facts[0].text}`); log("content", `Confirmed ${good.length} facts for "${v.title}"${bad.length ? ` and dropped ${bad.length}` : ""}`); await keep();
+    v.facts = good.sort((a, b) => b.surprise - a.surprise).slice(0, 6); v.dropped = bad.slice(0, 8); delete v.again; await tell(v, "researcher", "copywriter", `${v.facts.length} facts are confirmed for this one. The strongest is ${v.facts[0].label}: ${v.facts[0].text}`); log("content", `Confirmed ${good.length} facts for "${v.title}"${bad.length ? ` and dropped ${bad.length}` : ""}`); mark(v, "facts", "done"); await keep();
   }
-  if (!v.script) { v.script = await script(v, signal); log("copywriter", `Wrote the script for "${v.title}"`); await keep(); }
-  if (!v.captions) { v.captions = await caption(v, signal); v.recaption = false; log("copywriter", `Wrote the posting texts for "${v.title}"`); await tell(v, "copywriter", "creative", `script and posting texts for "${v.title}" are ready for you. It opens with: ${v.script.scenes[0].say}`); await keep(); }
-  if (!v.direction && !v.drawn) { await directed(v, signal, keep); await keep(); } v.look ??= lookOf({}, 1);
-  // The CEO picks the voice before anything is recorded, drawn or rendered. Asked once for each video.
-  if (!v.chosen && !v.asset) { v.waits = "voice"; await tell(v, "producer", "", `the script for "${v.title}" is ready. Pick a voice and a delivery on Today, then I record it and make the video.`); await keep(); return "wait"; } delete v.waits;
-  let take = await loadTake(v); if (!take) take = await narrate(v, signal); v.voiced = true; await keep();
-  const arts = await pictures(v, signal); if (!v.drawn) { await lookOver(v, arts, signal); v.drawn = Date.now(); for (const s of v.script.scenes) delete s.sent; log("producer", `Drew the pictures for "${v.title}"`); await keep(); }
+  if (!v.script || !v.captions) { mark(v, "script", "doing"); await keep(); } if (!v.script) { v.script = await script(v, signal); log("copywriter", `Wrote the script for "${v.title}"`); await keep(); }
+  if (!v.captions) { v.captions = await caption(v, signal); v.recaption = false; log("copywriter", `Wrote the posting texts for "${v.title}"`); await tell(v, "copywriter", "creative", `script and posting texts for "${v.title}" are ready for you. It opens with: ${v.script.scenes[0].say}`); mark(v, "script", "done"); await keep(); }
+  if (!v.direction && !v.drawn) { mark(v, "direction", "doing"); await keep(); await directed(v, signal, keep); mark(v, "direction", "done"); await keep(); } v.look ??= lookOf({}, 1);
+  // The team records with the studio's narrator, in the delivery they agreed on. If the CEO asked for it in Settings, they wait for the CEO's choice.
+  if (data.settings.askVoice && !v.chosen && !v.asset) { v.waits = "voice"; await tell(v, "producer", "", `the script for "${v.title}" is ready. Pick a voice and a delivery on Today, then I record it and make the video.`); await keep(); return "wait"; } delete v.waits;
+  let take = await loadTake(v); if (!take) { mark(v, "voice", "doing"); await keep(); take = await narrate(v, signal); mark(v, "voice", "done"); } v.voiced = true; await keep();
+  if (!v.drawn) { mark(v, "pictures", "doing"); await keep(); } const arts = await pictures(v, signal); if (!v.drawn) { await lookOver(v, arts, signal); v.drawn = Date.now(); for (const s of v.script.scenes) delete s.sent; log("producer", `Drew the pictures for "${v.title}"`); mark(v, "pictures", "done"); await keep(); }
   if (v.recaption) { v.captions = await caption(v, signal, "the script has changed since, so make the texts fit it"); v.recaption = false; await keep(); }
   if (!v.asset || v.stale) {
-    const box = await assets; if (!box) throw new Problem("Finished videos cannot be stored here. Open the studio from your own Claude account."); step("Kavin is editing the video", 0); const file = await makeFilm({ ...plan(v, take), arts, signal, onProgress: (x) => step("Kavin is editing the video", x) }); step("Kavin is saving the video"); const clip = await box.upload(file.blob), thumb = await box.upload(file.thumb), old = [v.asset, v.thumb];
-    Object.assign(v, { asset: clip.id, thumb: thumb.id, duration: file.duration, size: file.size, width: file.width, height: file.height, starts: file.starts, sound: file.sound, spokenBy: v.voice, stale: false, lastQc: v.qc && !v.qc.approved ? v.qc : undefined, qc: null }); await keep(); for (const a of old) if (a) await box.delete(a).catch(() => {}); await tell(v, "producer", "content", `"${v.title}" is cut, ${file.duration} seconds, one take by ${v.voice === OWN ? "the CEO" : NARRATORS[v.voice].name}. Your turn.`); log("producer", `Edited "${v.title}" (${file.duration} seconds)`); await keep();
+    const box = await assets; if (!box) throw new Problem("Finished videos cannot be stored here. Open the studio from your own Claude account."); step("Kavin is editing the video", 0); mark(v, "video", "doing"); await keep(); const file = await makeFilm({ ...plan(v, take), arts, signal, onProgress: (x) => step("Kavin is editing the video", x) }); step("Kavin is saving the video"); mark(v, "video", "done"); mark(v, "stored", "doing"); v.rendered = true; await keep(); const clip = await box.upload(file.blob), thumb = await box.upload(file.thumb), old = [v.asset, v.thumb];
+    Object.assign(v, { asset: clip.id, thumb: thumb.id, duration: file.duration, size: file.size, width: file.width, height: file.height, starts: file.starts, sound: file.sound, spokenBy: v.voice, stale: false, lastQc: v.qc && !v.qc.approved ? v.qc : undefined, qc: null }); delete v.rendered; mark(v, "stored", "done"); await keep(); for (const a of old) if (a) await box.delete(a).catch(() => {}); await tell(v, "producer", "content", `"${v.title}" is cut, ${file.duration} seconds, one take by ${v.voice === OWN ? "the CEO" : NARRATORS[v.voice].name}. Your turn.`); log("producer", `Edited "${v.title}" (${file.duration} seconds)`); await keep();
   }
   return arts;
 }
 
 /* Changes */
-const changed = async (v, more = {}) => { Object.assign(v, more); delete v.overruled; if (v.asset) v.stale = true; if (v.script) v.voiced = Boolean(await loadTake(v).catch(() => null)); await put("videos", v); };
+const changed = async (v, more = {}) => { Object.assign(v, more); delete v.overruled; delete v.ok; if (v.asset) v.stale = true; if (v.script) v.voiced = Boolean(await loadTake(v).catch(() => null)); await put("videos", v); };
 export { changed };
 export async function editScene(v, i, x) {
   const s = v.script.scenes[i], next = { ...s, say: str(x.say, 420) || s.say, ...Object.fromEntries(Object.entries(FIELDS[s.role]).map(([k, [, , free]]) => [k, x[k] == null ? s[k] : str(x[k], 90) || (free ? "" : s[k])])) }, bad = faults(next, "this scene", s.role === "fact" ? v.facts[s.fact] : null, v.facts.map((f) => f.text).join(" ")); if (bad.length) throw new Problem(`${bad[0][0].toUpperCase()}${bad[0].slice(1)}.`);
@@ -307,10 +343,11 @@ const ideaLine = (v) => `"${v.title}" (hook: ${v.hook} Facts: ${v.points.join(";
 export const companyFile = (chat = "group", about = "") => {
   const talk = chat === "group" || chat.startsWith("g-"), agreed = [...data.decisions.values()].filter((d) => d.at >= data.settings.since && (d.chat === chat || d.chat === "group" || String(d.chat).startsWith("g-"))).sort((a, b) => b.at - a.at).slice(0, 8), done = completed(), S = data.settings, topic = data.videos.get(about), now = [...facts()].filter((v) => list(v.notes).length).sort((a, b) => b.notes.at(-1).at - a.notes.at(-1).at)[0];
   return `Today: ${today()}. Target: one finished video a day. Today's video: ${madeToday() ? `finished, "${madeToday().title}"` : "not made yet"}.
-How we work: Aina brings five ideas, Mei Ling reviews them and recommends one, the CEO approves, Sofea writes, Danial directs, Kavin records and makes the video, Farah approves or sends it back, the CEO downloads and posts it.
-In progress: ${job.busy ? `${job.title}, ${job.step}` : "nothing is running"}.
-${topic ? `THIS GROUP WAS OPENED TO DISCUSS: ${ideaLine(topic)} Status: ${topic.stage === "idea" ? "waiting for the CEO's decision" : topic.stage}.\n` : ""}Ideas waiting for the CEO: ${ideas().map(ideaLine).join(" / ") || "none"}.
-Approved, not finished: ${queue().map((v) => `"${v.title}" at ${STEPS[Math.min(7, reached(v))][0].toLowerCase()}${v.waits ? ", waiting for the CEO to choose the voice" : ""}${v.failed ? `, stopped: ${v.failed}` : ""}`).join("; ") || "none"}.
+How we work: the team runs by itself, also in the background while the CEO is away. Aina brings five ideas, Mei Ling reviews them, the team talks and proposes the best to the CEO, and once the CEO approves one it gets its days on the schedule, Sofea writes, Danial directs, Kavin records and makes the video, Farah approves it or sends it back, and then the team discusses her notes and corrects it until she approves. Approved videos get a day on the publishing calendar. The CEO decides on the proposals, gives the final yes and posts them. Every morning the team holds a planning meeting and plans its own tasks.
+On the calendar: ${completed().filter((v) => v.slot && !v.published).map((v) => `"${v.title}" on ${v.slot} at ${v.slotAt}, ${v.ok ? "approved by the CEO" : "waiting for the CEO's final yes"}`).join("; ") || "nothing yet"}.
+In progress: ${job.busy ? `${job.title}, ${job.step}` : other.title ? `${other.title}, ${other.step || "working"} (${other.cloud ? "in the background" : "in another window"})` : "nothing is running"}.
+${topic ? `THIS GROUP WAS OPENED TO DISCUSS: ${ideaLine(topic)} Status: ${topic.stage === "idea" ? "waiting to be chosen" : topic.stage}.\n` : ""}Ideas not chosen yet: ${ideas().map(ideaLine).join(" / ") || "none"}.
+Being made or waiting in line: ${queue().map((v) => `"${v.title}" at ${STEPS[Math.min(STEPS.length - 1, reached(v))][0].toLowerCase()}${v.waits ? ", waiting for the CEO to choose the voice" : ""}${v.failed ? `, stopped: ${v.failed}` : ""}`).join("; ") || "none"}.
 Finished: ${done.slice(0, 10).map((v) => `"${v.title}" [${v.published ? `published ${v.published}` : "not published yet"}${v.stale ? ", has changes that are not in the MP4 yet" : ""}]`).join("; ") || "none yet"}.
 ${now ? `Latest notes between colleagues on "${now.title}": ${now.notes.slice(-8).map((n) => `${TEAM[n.from]?.name ?? "Someone"}${TEAM[n.to] ? ` to ${TEAM[n.to].name}` : ""}: ${n.text.slice(0, 220)}`).join(" / ")}\n` : ""}Made by the CEO before the studio, and our quality benchmark: ${DONE.map(([c]) => c).join(", ")}.
 Scenes of the newest finished video: ${done[0]?.script.scenes.map((s, i) => `${i}: ${s.label ?? s.title}${s.big ? ` / ${s.big}` : ""}`).join("; ") ?? "none"}.

@@ -37,14 +37,14 @@ WATCHING A VIDEO: when the CEO asks for a review or an opinion of a video you ha
 Never write that you opened, checked or watched something unless a tool result or a review on file shows it.`;
 const ACTIONS = `If the CEO clearly wants real work done, one message may also carry "do", which shows the CEO a button to start it:
 {"kind":"ideas","detail":"the theme they asked for, or empty"} to research five new ideas. It replaces the ideas now waiting.
-{"kind":"approve","detail":"exact title of a waiting idea"} to approve an idea and make the video.
+{"kind":"approve","detail":"exact title of a waiting idea"} to make this idea next, without waiting for the team to choose.
 {"kind":"change","detail":"exact video title | scene number 0 to 6 | picture or words | what to change"} to redo one scene of a video that has a script. 0 is the opening, 1 to 5 are the facts and 6 is the ending, which has no picture of its own.
 {"kind":"reject","detail":"exact title of a waiting idea"} to turn an idea down.
 {"kind":"revise","detail":"exact title of a waiting idea | what should change"} to have Aina rework an idea and Mei Ling judge it again.
 {"kind":"fix","detail":"exact video title"} to have the open tasks of a video the team made carried out, and checked by Farah.
 {"kind":"rule","detail":"one clear sentence"} to save a standing rule that every future video follows.
 {"kind":"group","detail":"staff ids separated by commas"} to open a new group with people who are not in this chat. The staff ids are ${Object.keys(TEAM).join(", ")}.
-Nothing is made without the CEO's approval, and the work starts only when they press the button, so say it that way.`;
+These buttons are only for things the CEO asks for. The daily work needs no button: the team finds ideas, agrees on one, makes the video and corrects it by itself, and the CEO gives the final yes to finished videos.`;
 /** What the group chats hold, for a colleague who opens them. Private chats stay between the CEO and that person. */
 const groupsText = () => [...data.chats.values()].filter((c) => isGroup(c.id)).sort((a, b) => b.at - a.at).slice(0, 6).map((c) => `GROUP "${title(c.id)}":\n${ready(c).slice(-25).map((m) => `${nameOf(m)}, ${when(m.at)}: ${gist(m).slice(0, 300)}`).join("\n")}`).join("\n\n");
 const nameOf = (m) => (m.a === "ceo" ? "CEO" : person(m.a).name);
@@ -84,7 +84,7 @@ export async function send(id, text) {
 /** Uploads a message's pictures, then sends it. Nobody sees or answers it before that. */
 export async function deliver(id, message) {
   const c = chat(id), m = find(c, message); if (!m?.up || m.up.busy) return; m.up.busy = true; m.up.error = ""; redraw(id);
-  try { const images = await upload(m.up.files, (n) => { m.up.at = n; redraw(id); }); await put("chats", trim(c, { ...m, up: undefined, images })); m.images = images; for (const f of m.up.files) URL.revokeObjectURL(f.preview); delete m.up; }
+  try { const images = await upload(m.up.files, (n) => { m.up.at = n; redraw(id); }); await put("chats", trim(c, { ...m, up: undefined, images }), join); m.images = images; for (const f of m.up.files) URL.revokeObjectURL(f.preview); delete m.up; }
   catch (e) { m.up.busy = false; m.up.error = e instanceof Problem ? e.message : "This message could not be saved. Try again."; redraw(id); return; }
   c.messages = [...c.messages.filter((x) => x !== m), m]; m.at = c.at = c.read = Date.now(); redraw(id); save(id); return reply(id);
 }
@@ -104,7 +104,9 @@ export async function attach(id, files) {
 export function detach(id, key) { const d = draft(id), f = d.files.find((x) => x.key === key); if (f) URL.revokeObjectURL(f.preview); d.files = d.files.filter((x) => x !== f); d.error = ""; redrawDraft(id); }
 export const preparing = (id) => draft(id).busy > 0;
 export const hasPictures = (id) => draft(id).files.length > 0;
-const save = (id) => put("chats", trim(chat(id))).catch(() => { now(id).error ||= "This chat could not be saved."; redraw(id); });
+/** What is stored and what is here, joined message by message, because the team also writes from the background. */
+const join = (then, now) => { const have = new Set(now.messages.map((m) => m.id)), first = now.messages[0]?.at ?? 0; return { ...now, read: Math.max(now.read ?? 0, then.read ?? 0), messages: [...list(then.messages).filter((m) => m.id && !have.has(m.id) && m.at > first), ...now.messages].sort((a, b) => a.at - b.at).slice(-150) }; };
+const save = (id) => put("chats", trim(chat(id)), join).catch(() => { now(id).error ||= "This chat could not be saved."; redraw(id); });
 /** What is stored: sent messages only. `also` is a message that is about to be sent. */
 const trim = (c, also) => ({ ...c, messages: [...ready(c), ...(also ? [also] : [])].slice(-150).map(({ up, re, watch: _, ...m }) => m) });
 /** Deletes the pictures the CEO sent in a chat, when the chat itself is deleted. */
@@ -133,7 +135,7 @@ export async function reply(id) {
       if (r.sources?.length && queue.length) queue.at(-1).s = r.sources.slice(0, 4).map((x) => ({ url: String(x.url), title: String(x.title || x.url).slice(0, 90) }));
       else if (r.sources?.length) { const m = sent.at(-1); if (m) m.s = r.sources.slice(0, 4).map((x) => ({ url: String(x.url), title: String(x.title || x.url).slice(0, 90) })); }
     } catch (e) { s.error = explain(e); }
-    done = true; await player; s.typing = null; redraw(id, true); put("chats", trim(c)).catch(() => { s.error ||= "This chat could not be saved."; redraw(id); });
+    done = true; await player; s.typing = null; redraw(id, true); put("chats", trim(c), join).catch(() => { s.error ||= "This chat could not be saved."; redraw(id); });
     if (jobs.length) watchAll(id, jobs);
   } while (!s.error && s.todo);
 }
@@ -154,19 +156,26 @@ async function watchAll(id, jobs) {
 export async function assign(id, people, v) { const c = chat(id), t = people.length > 1 ? `Please watch "${v.title}", each of you, and tell me what you think.` : `Please watch "${v.title}" and tell me what you think.`; c.messages.push({ id: crypto.randomUUID(), a: "ceo", t, at: Date.now() }); c.at = c.read = Date.now(); redraw(id); save(id); watchAll(id, people.map((who) => ({ who, ids: [v.id], wish: t }))); }
 export const stopWatching = (id) => now(id).ctl?.abort();
 export const retry = (id) => { const s = now(id), again = s.again.splice(0); return again.length ? watchAll(id, again) : reply(id); };
-/** A note from the production floor, written by one colleague to the others. */
-export async function note(from, text) { const c = chat("group"); c.messages.push({ id: crypto.randomUUID(), a: from, t: text.slice(0, 900), at: Date.now(), n: true }); c.at = Date.now(); redraw("group", true); save("group"); }
+/** What the team group said lately, for a colleague who writes next. */
+export const lately = () => ready(chat("group")).slice(-14).map((m) => `${nameOf(m)}: ${gist(m).slice(0, 220)}`).join("\n");
+/** A message from one colleague to the others while they work. `n` marks a short hand-over note. */
+export async function note(from, text, n = true) { const c = chat("group"); c.messages.push({ id: crypto.randomUUID(), a: from, t: text.slice(0, 900), at: Date.now(), ...(n && { n }) }); c.at = Date.now(); redraw("group", true); save("group"); }
 /** Opens a group about one idea. The people it concerns start talking by themselves. */
 export async function discuss(v) { const id = `g-idea-${v.id.slice(0, 8)}`; if (!data.chats.has(id)) { data.chats.set(id, { id, about: v.id, title: v.title.slice(0, 60), members: ["researcher", "analyst", "copywriter", "creative"], messages: [], at: Date.now(), read: Date.now() }); await put("chats", trim(chat(id))); reply(id); } return id; }
 
 const initial = (n) => n.split(" ").map((x) => x[0]).join("");
 export const avatar = (id, size = "") => (isGroup(id) ? h`<span class="av ${size}" style="background:#0d2a21">${id === "group" ? "HQ" : title(id).slice(0, 2).toUpperCase()}</span>` : h`<span class="av ${size}" style="background:${person(id).color}">${initial(person(id).name)}</span>`);
 export const title = (id) => (id === "group" ? "Team group" : isGroup(id) ? chat(id).title : person(id).name);
+const PIN = h`<svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.8a2 2 0 0 0-1.1-1.7l-1.8-.9A2 2 0 0 1 15 10.8V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>`;
+/** The people the CEO keeps at the top, in the order they were pinned. */
+const pins = () => list(data.settings.pins).filter((p) => TEAM[p]);
+export function pin(id) { const on = !pins().includes(id); data.settings.pins = on ? [...pins(), id] : pins().filter((p) => p !== id); return on; }
 export function chatList(open) {
-  const row = (id) => { const c = chat(id), m = c.messages.at(-1), n = id === open ? 0 : unread(c), t = live.get(id)?.typing; return h`<li><a href="#chat-${id}" class="ch" ${id === open ? h`aria-current="true"` : ""}>${avatar(id)}<span class="cm"><b>${title(id)}</b><small>${t ? "typing…" : m ? `${m.a === "ceo" ? "You: " : isGroup(id) ? `${person(m.a).name}: ` : ""}${gist(m)}` : id === "group" ? "Everyone is here" : isGroup(id) ? members(id).map((x) => TEAM[x].name).join(", ") : person(id).job}</small></span>${n ? h`<span class="un">${n}</span>` : ""}</a></li>`; };
+  const kept = pins(), pinned = (id) => h`<button type="button" class="pn" data-act="pin" data-id="${id}" aria-pressed="${kept.includes(id)}" aria-label="${kept.includes(id) ? "Unpin" : "Pin"} ${title(id)}" title="${kept.includes(id) ? "Unpin" : "Pin to the top"}">${PIN}</button>`;
+  const row = (id) => { const c = chat(id), m = c.messages.at(-1), n = id === open ? 0 : unread(c), t = live.get(id)?.typing; return h`<li><a href="#chat-${id}" class="ch" ${id === open ? h`aria-current="true"` : ""}>${avatar(id)}<span class="cm"><b>${title(id)}</b><small>${t ? "typing…" : m ? `${m.a === "ceo" ? "You: " : isGroup(id) ? `${person(m.a).name}: ` : ""}${gist(m)}` : id === "group" ? "Everyone is here" : isGroup(id) ? members(id).map((x) => TEAM[x].name).join(", ") : person(id).job}</small></span>${n ? h`<span class="un">${n}</span>` : ""}</a>${TEAM[id] ? pinned(id) : ""}</li>`; };
   const old = [...data.meetings.values()].sort((a, b) => b.at - a.at);
   const gone = Object.keys(LEFT).filter((x) => data.chats.get(x)?.messages.length), groups = [...data.chats.values()].filter((c) => c.id.startsWith("g-")).sort((a, b) => b.at - a.at);
-  return h`<ul>${row("group")}${groups.map((c) => row(c.id))}</ul><p class="ng"><a class="btn-line" href="#group-new">New group</a></p><p class="cs">Private chats</p><ul>${Object.keys(TEAM).map(row)}</ul>${gone.length ? h`<p class="cs">Left the team</p><ul>${gone.map(row)}</ul>` : ""}${old.length ? h`<p class="cs">Earlier meetings</p><ul>${old.map((m) => h`<li><a class="ch" href="#meeting-${m.id}"><span class="cm"><b>${m.title}</b><small>${when(m.at)}</small></span></a></li>`)}</ul>` : ""}`;
+  return h`<ul>${row("group")}${groups.map((c) => row(c.id))}</ul><p class="ng"><a class="btn-line" href="#group-new">New group</a></p><p class="cs">Private chats</p><ul class="pv">${[...kept, ...Object.keys(TEAM).filter((x) => !kept.includes(x))].map(row)}</ul>${gone.length ? h`<p class="cs">Left the team</p><ul>${gone.map(row)}</ul>` : ""}${old.length ? h`<p class="cs">Earlier meetings</p><ul>${old.map((m) => h`<li><a class="ch" href="#meeting-${m.id}"><span class="cm"><b>${m.title}</b><small>${when(m.at)}</small></span></a></li>`)}</ul>` : ""}`;
 }
 /** Turns web addresses in a message into links, each still escaped. */
 const ADDRESS = /(https:\/\/[^\s<>"')\],]*[^\s<>"')\].,!?;:])/g;
@@ -182,7 +191,7 @@ export function draftView(id) {
   const d = draft(id), q = find(chat(id), d.reply);
   return h`${q ? h`<div class="qb"><div class="qm">${quoted(q)}</div><button type="button" data-act="unquote" data-id="${id}" aria-label="Cancel reply">✕</button></div>` : ""}${d.files.length || d.busy ? h`<ul class="pv">${d.files.map((f) => h`<li><img src="${f.preview}" alt="${f.name}"><button type="button" data-act="detach" data-id="${id}" data-key="${f.key}" aria-label="Remove ${f.name}">✕</button></li>`)}${d.busy ? h`<li class="pw" role="status">Opening…</li>` : ""}</ul>` : ""}${d.error ? h`<p class="text-sm text-bad" role="alert">${d.error}</p>` : ""}`;
 }
-const WORDS = { ideas: "Find five new ideas", approve: "Approve and make it", reject: "Turn this idea down", revise: "Rework this idea", change: "Change this scene", fix: "Make the corrections", rule: "Save this rule", group: "Open the group" };
+const WORDS = { ideas: "Find five new ideas", approve: "Approve this idea", reject: "Turn this idea down", revise: "Rework this idea", change: "Change this scene", fix: "Make the corrections", rule: "Save this rule", group: "Open the group" };
 const bubble = (m, prev, group, c) => { const q = find(c, m.reply_to_message_id); const mine = m.a === "ceo", first = prev?.a !== m.a; return h`<li id="m-${m.id}" class="${mine ? "me" : "them"} ${first ? "first" : ""}">${!mine && group ? (first ? avatar(m.a, "sm") : h`<span class="av sm" style="visibility:hidden"></span>`) : ""}<div class="bb">${!mine && group && first ? h`<b style="color:${person(m.a).color}" class="nm">${person(m.a).name}</b>` : ""}${m.reply_to_message_id ? (q ? h`<button type="button" class="qm" data-act="jump" data-id="${q.id}" aria-label="Go to the message from ${you(q)}">${quoted(q)}</button>` : h`<p class="qm"><span class="qt"><span>This message is no longer here.</span></span></p>`) : ""}${pictures(m)}${m.t ? h`<p>${linked(m.t)}</p>` : ""}${progress(m)}${m.o?.length ? h`<p class="src op">${m.o.map((x, i) => h`${i ? ", " : ""}${x.to ? h`<a href="#${x.to}" class="hover:underline">${x.t}</a>` : x.t}`)}</p>` : ""}${m.r?.length ? h`<p class="src">${m.r.map((x) => h`<a class="btn-line rv" href="#review-${x.id}">${m.r.length > 1 ? x.title : "Full review"}</a>`)}</p>` : ""}${m.s?.length ? h`<p class="src">${m.s.map((x, i) => h`${i ? ", " : ""}${link(x.url, x.title)}`)}</p>` : ""}${WORDS[m.do?.kind] ? h`<button class="btn-main do" data-act="chat-do" data-kind="${m.do.kind}" data-detail="${m.do.detail}">${WORDS[m.do.kind]}</button>` : ""}<time>${m.at ? when(m.at, { hour: "numeric", minute: "2-digit" }) : ""}</time></div>${m.up ? "" : h`<button type="button" class="rp" data-act="quote" data-id="${m.id}" aria-label="Reply to ${you(m)}: ${gist(m).slice(0, 60)}">${REPLY}<span>Reply</span></button>`}</li>`; };
 export function feed(id) {
   const c = chat(id), s = now(id), group = isGroup(id); let day = "";
@@ -190,11 +199,11 @@ export function feed(id) {
 }
 export const chatPage = (id) => h`<div class="wa ${id ? "open" : ""}"><aside class="wl"><h1>Chats</h1><div id="chat-list">${chatList(id || "group")}</div></aside><section class="wt"><header><a href="#room" class="bk" aria-label="All chats">‹</a>${avatar(id || "group")}<div><b>${title(id || "group")}</b><small>${isGroup(id || "group") ? members(id || "group").map((x) => TEAM[x].name).join(", ") + ", You" : `${person(id).job}. Private chat`}</small></div><span class="ge">${LEFT[id] ? "" : h`<button class="btn-line" data-act="conclude" data-id="${id || "group"}">Decisions</button>`}${id?.startsWith("g-") ? h`<a class="btn-line" href="#group-${id}">Edit</a>` : ""}</span></header><ul id="feed" aria-live="polite">${feed(id || "group")}</ul>${LEFT[id] ? h`<p class="gone">${person(id).name} has left the team. You can still read this chat.</p>` : h`<form data-act="chat-send" data-id="${id || "group"}"><div id="draft">${draftView(id || "group")}</div><label class="at" title="Attach pictures">${CLIP}<span class="sr-only">Attach pictures</span><input type="file" id="pics" class="sr-only" accept="image/*" multiple data-act="attach" data-id="${id || "group"}"></label><label class="sr-only" for="msg-${id || "group"}">Message</label><textarea id="msg-${id || "group"}" name="text" rows="1" maxlength="4000" placeholder="Message"></textarea><button class="btn-main">Send</button></form>`}</section></div>`;
 export const meetingPage = (m) => h`<p class="mb-4"><a href="#room" class="btn-line">Back to chats</a></p><h1 class="mb-4 text-3xl font-bold">${m.title}</h1><ul class="feed-old">${m.messages.map((x) => h`<li class="py-3 text-sm"><p class="font-semibold">${x.a === "ceo" ? "You" : person(x.a).name}</p><p class="whitespace-pre-line">${x.t}</p></li>`)}</ul>`;
-export const markRead = (id) => { const c = chat(id); if (unread(c)) { c.read = Date.now(); put("chats", trim(c)).catch(() => {}); } };
+export const markRead = (id) => { const c = chat(id); if (unread(c)) { c.read = Date.now(); put("chats", trim(c), join).catch(() => {}); } };
 /** Makes a group, or changes one. The messages stay when people join or leave. */
 export async function saveGroup(id, name, people) {
   const ids = [...new Set(people)].filter((p) => TEAM[p]), c = id ? chat(id) : { id: `g-${crypto.randomUUID()}`, messages: [], at: Date.now(), read: Date.now() };
-  c.members = ids; c.title = name.trim().slice(0, 60) || ids.map((p) => TEAM[p].name).join(", "); data.chats.set(c.id, c); await put("chats", trim(c)); return c.id;
+  c.members = ids; c.title = name.trim().slice(0, 60) || ids.map((p) => TEAM[p].name).join(", "); data.chats.set(c.id, c); await put("chats", trim(c), join); return c.id;
 }
 export const groupPage = (id) => { const c = id === "new" ? null : data.chats.get(id); return h`<p class="mb-4"><a href="${c ? `#chat-${id}` : "#room"}" class="btn-line">Back</a></p><h1 class="mb-6 text-3xl font-bold">${c ? "Edit group" : "New group"}</h1><form data-act="group" data-id="${c ? id : ""}" class="gf"><label class="label" for="gname">Group name, optional</label><input id="gname" name="name" class="field" maxlength="60" value="${c?.title ?? ""}" autocomplete="off"><fieldset><legend class="label">Who is in it</legend>${Object.entries(TEAM).map(([p, t]) => h`<label class="gm"><input type="checkbox" name="people" value="${p}" ${c?.members.includes(p) ? h`checked` : ""}>${avatar(p, "sm")}<span><b>${t.name}</b><small>${t.job}</small></span></label>`)}</fieldset><button class="btn-main">${c ? "Save" : "Create group"}</button></form>${c ? h`<button class="btn-bad mt-6" data-act="group-del" data-id="${id}">Delete group</button>` : ""}`; };
 /** Writes down what a chat agreed on. The chat itself stays casual. */
