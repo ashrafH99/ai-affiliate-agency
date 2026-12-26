@@ -132,7 +132,7 @@ export async function preview(canvas, { arts, track, only, ...plan }, onEnd) {
 export async function makeFilm({ arts, track, onProgress, signal, ...plan }) {
   if (!(await canMakeVideo())) throw new Problem("This browser cannot make videos. Open the studio in a current Chrome or Edge on a computer."); if (!(await canAddVoice())) throw new Problem("This browser cannot save a voice into a video. Open the studio in Chrome or Edge on Windows or Mac.");
   await loadFont(); const film = await staged(plan), canvas = document.createElement("canvas"); canvas.width = W; canvas.height = H; const ctx = canvas.getContext("2d", { alpha: false }), sound = await soundtrack(film, track), stills = [];
-  const output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target: new BufferTarget() }), video = new CanvasSource(canvas, { codec: "avc", bitrate: 4e6, keyFrameInterval: 2 }), audio = new AudioBufferSource({ codec: CODEC, bitrate: 160_000 }); output.addVideoTrack(video, { frameRate: FPS }); output.addAudioTrack(audio); await output.start();
+  const output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target: new BufferTarget() }), video = new CanvasSource(canvas, { codec: "avc", bitrate: 2.7e6, keyFrameInterval: 2 }), audio = new AudioBufferSource({ codec: CODEC, bitrate: 160_000 }); output.addVideoTrack(video, { frameRate: FPS }); output.addAudioTrack(audio); await output.start();
   const frames = Math.round(film.total * FPS), wanted = new Map(film.parts.map((s) => [Math.min(frames - 12, Math.round((s.start + (s.i ? s.len * 0.86 : 0.5)) * FPS)), s.i])); let thumb;
   try {
     const heard = audio.add(sound).then(() => audio.close()); heard.catch(() => {});
