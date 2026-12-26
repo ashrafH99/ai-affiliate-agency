@@ -75,15 +75,19 @@ export function log(who, text, ok = true) {
 }
 /** The sample video from the company's affiliate days. It stays with the other earlier videos. */
 const FIRST_VIDEO = { id: "lids", title: "Penutup silikon regang: penutup bekas hilang?", stage: "completed", created: 1798223700000, url: "video.mp4", poster: "thumb.jpg", duration: 28.2 };
+/** The CEO's own country videos, which set the style. They come with the page, so only what changes about them is saved. */
+const MINE = [["japan", "5 Japan Facts You Will Love", 62.7], ["indonesia", "5 Indonesia Facts That Sound Fake", 61], ["singapore", "5 Singapore Facts Hard to Believe", 65], ["thailand", "5 Thailand Facts Tourists Miss", 64.4], ["malaysia", "7 Malaysia Facts Most People Miss", 75]]
+  .map(([k, title, duration], i) => ({ id: `mine-${k}`, kind: "mine", title, duration, stage: "completed", created: 1798253000000 - i, url: `mine/${k}.mp4`, poster: `mine/${k}.jpg` }));
 export const isFacts = (v) => v.kind === "facts";
 export async function load() {
-  data.videos.set("lids", { ...FIRST_VIDEO });
+  data.videos.set("lids", { ...FIRST_VIDEO }); for (const v of MINE) data.videos.set(v.id, { ...v });
   const db = await store; if (!db) { data.offline = true; data.ready = true; data.settings.since = 1; return; }
   const all = async (c) => (await db.collection(c).get()).docs.map((s) => ({ ...s.data(), id: s.data().id ?? s.id }));
   try {
     const [s, lids, videos, chats, meetings, decisions, activity] = await Promise.all([db.doc("settings/main").get(), db.doc("videos/lids").get(), all("videos"), all("chats"), all("meetings"), all("decisions"), db.collection("activity").orderBy("at", "desc").limit(80).get()]);
     if (s.exists) data.settings = { ...DEFAULTS, ...s.data() };
     for (const v of videos) if (v.id && v.id !== "lids" && v.title) data.videos.set(v.id, v);
+    for (const v of MINE) data.videos.set(v.id, { ...data.videos.get(v.id), ...v });
     if (lids.exists) data.videos.set("lids", { ...FIRST_VIDEO, ...lids.data() });
     for (const c of chats) if (c.id && Array.isArray(c.messages)) data.chats.set(c.id, { ...c, messages: c.messages.map((m, i) => ({ ...m, id: m.id ?? `old-${m.at ?? 0}-${i}` })) });
     for (const m of meetings) if (m.id && Array.isArray(m.messages)) data.meetings.set(m.id, m);

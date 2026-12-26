@@ -11,3 +11,4 @@ next-env.d.ts
 .DS_Store
 online/dist/
 online/voices/
+online/mine/*.mp4

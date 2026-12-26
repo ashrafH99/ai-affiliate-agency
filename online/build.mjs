@@ -12,6 +12,7 @@ await build({ entryPoints: [`${here}src/speaker.js`], outfile: `${out}speaker.js
 const lib = `${root}node_modules/`; await cp(await getVoices(), `${out}voices`, { recursive: true }); await cp(`${here}samples`, `${out}voices/samples`, { recursive: true }); await cp(`${lib}onnxruntime-web/dist/ort-wasm-simd-threaded.wasm`, `${out}voices/engine.wasm`); await cp(`${here}vendor/supertonic/LICENSE`, `${out}voices/LICENSE.txt`);
 await writeFile(`${out}app.css`, (await postcss([tailwind({ base: root })]).process(await readFile(`${here}online.css`, "utf8"), { from: `${here}online.css` })).css);
 await cp(`${here}index.html`, `${out}index.html`); await cp(`${here}music`, `${out}music`, { recursive: true });
+await cp(`${here}mine`, `${out}mine`, { recursive: true }); // the videos themselves are not in git, only their covers
 await cp(`${here}first-video`, out, { recursive: true });
 for (const f of ["Anton-Regular", "FiraSans-Bold", "FiraSans-Medium"]) await cp(`${root}assets/fonts/${f}.ttf`, `${out}fonts/${f}.ttf`);
 await cp(`${here}vendor/flags/flags.json`, `${out}flags.json`);

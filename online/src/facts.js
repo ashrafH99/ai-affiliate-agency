@@ -13,7 +13,8 @@ export const DELIVERIES = { conversational: ["Natural and conversational"], enth
 const SHORT = 45, LONG = 75, WORDS = [125, 178];
 const words = (t) => plain(t).split(" ").filter(Boolean).length;
 export const facts = () => [...data.videos.values()].filter(isFacts).sort((a, b) => b.created - a.created);
-export const earlierVideos = () => [...data.videos.values()].filter((v) => !isFacts(v)).sort((a, b) => b.created - a.created);
+export const ownVideos = () => [...data.videos.values()].filter((v) => v.kind === "mine").sort((a, b) => b.created - a.created);
+export const earlierVideos = () => [...data.videos.values()].filter((v) => !isFacts(v) && v.kind !== "mine").sort((a, b) => b.created - a.created);
 export const ideas = () => facts().filter((v) => v.stage === "idea").sort((a, b) => a.order - b.order);
 /** Approved and not finished. The first one is the next to be made. */
 export const queue = () => facts().filter((v) => v.stage === "approved").sort((a, b) => (b.started ? 1 : 0) - (a.started ? 1 : 0) || a.approved - b.approved);
