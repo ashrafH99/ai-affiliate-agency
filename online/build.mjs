@@ -13,5 +13,6 @@ const lib = `${root}node_modules/`; await cp(await getVoices(), `${out}voices`, 
 await writeFile(`${out}app.css`, (await postcss([tailwind({ base: root })]).process(await readFile(`${here}online.css`, "utf8"), { from: `${here}online.css` })).css);
 await cp(`${here}index.html`, `${out}index.html`); await cp(`${here}music`, `${out}music`, { recursive: true });
 await cp(`${here}first-video`, out, { recursive: true });
-await cp(`${root}assets/fonts/Montserrat-ExtraBold.ttf`, `${out}fonts/Montserrat-ExtraBold.ttf`);
+for (const f of ["Anton-Regular", "FiraSans-Bold", "FiraSans-Medium"]) await cp(`${root}assets/fonts/${f}.ttf`, `${out}fonts/${f}.ttf`);
+await cp(`${here}vendor/flags/flags.json`, `${out}flags.json`);
 await cp(`${root}src/app/fonts/bricolage-grotesque-latin-wght-normal.woff2`, `${out}fonts/head.woff2`); await cp(`${root}src/app/fonts/instrument-sans-latin-wght-normal.woff2`, `${out}fonts/body.woff2`);

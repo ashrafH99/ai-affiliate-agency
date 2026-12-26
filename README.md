@@ -1,12 +1,33 @@
-# AI Affiliate Agency HQ
+# Daily Facts Studio
 
-An AI team that researches TikTok Shop Malaysia products, debates video concepts, writes scripts in Bahasa Melayu, and produces finished vertical MP4 videos. You review them in the Video Bank, download the ones you like, and post them yourself.
+An AI team that makes one short facts video a day, in the style of the owner's own country videos: "5 Japan Facts You Will Love". It researches three ideas, waits for approval, checks five facts against sources, writes the script, draws animated illustrations, records one narration and edits a finished vertical MP4. You download it and publish it yourself. It never posts anywhere and never asks for a TikTok login.
 
-The app never posts to TikTok and never asks for a TikTok login.
+## The studio (`online/`)
 
-## Online dashboard (no install)
+It runs entirely as a claude.ai artifact. The team thinks with the viewer's own Claude plan. Pictures, voice and video are made in the browser, so there are no API keys, no server and no paid services.
 
-`online/` is a version of the dashboard that runs entirely as a claude.ai artifact. The team thinks with the viewer's own Claude plan, and videos are drawn and encoded in the browser (H.264 with music and on-screen text). You can add one narration to a finished video, with an AI voice or your own recording. Narrated videos (`online/src/explain.js`, `online/src/narrate.js`) are researched, written, drawn and edited scene by scene, then filmed to the timing of one continuous narration. The narrator is one of the ten Supertonic 3 voices or your own recording. The AI voice runs in the browser through `online/src/speaker.js`, with no account or key, under the OpenRAIL-M licence (`online/vendor/supertonic/LICENSE`), which asks that the audio is said to be AI-generated. `npm run online:build` downloads and checks the voice once from github.com (about 145 MB; behind a proxy, set `NODE_USE_ENV_PROXY=1`). Licences are in `online/samples/NOTICE.txt`. It needs a current Chrome, Edge or Safari on a computer, and the page must stay open while the team works. `npm run online:build` writes the page to `online/dist`.
+Build it into `online/dist`. The first build downloads the voice model, about 140 MB:
+```bash
+npm run online:build
+```
+
+| File in `online/src` | What it does |
+|---|---|
+| `facts.js` | The pipeline: ideas, approval, research, second fact check, script, pictures, narration, video, quality check, captions |
+| `house.js` | Tone of voice, taken from the owner's scripts, and the countries already covered |
+| `film.js` | The design and timing of the video, sound effects, preview and MP4 |
+| `host.js`, `art.js` | The presenter, and the layered illustrations |
+| `narrators.js`, `speaker.js`, `voice.js` | The AI narrator, recordings and sound mixing |
+| `chat.js`, `pictures.js` | Chats with the team |
+| `app.js`, `core.js`, `work.js` | Pages and buttons, saved data, running one job at a time |
+
+Rules the code enforces: nothing is made before approval, every fact needs a page that a search really returned and a second check, every figure on screen must be in its source, and the MP4 is opened and measured before a video counts as completed.
+
+The narrator is Supertonic 3 by Supertone, voice 1, under the OpenRAIL-M license, which asks for a clear note that the voice is AI-generated. The ending of each video shows it. Fonts are Anton and Fira Sans (OFL). Flags are from flag-icons (MIT).
+
+## The earlier affiliate system
+
+Everything below, with `src/` and `dry-run/`, is the earlier TikTok Shop affiliate app. The studio does not use it, apart from the page styles and fonts in `src/app/`. It is kept for reference.
 
 ## Try it first, free
 

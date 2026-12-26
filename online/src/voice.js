@@ -1,13 +1,10 @@
 // Narration: one recording for the whole video, mixed over the music in this browser.
-import { ALL_FORMATS, AudioBufferSource, BufferSource, BufferTarget, EncodedPacketSink, EncodedVideoPacketSource, Input, Mp4OutputFormat, Output, canEncodeAudio } from "mediabunny";
+import { AudioBufferSource, BufferTarget, Mp4OutputFormat, Output, canEncodeAudio } from "mediabunny";
 import { Problem } from "./core.js";
-import { inspect, timing } from "./studio.js";
 
 export const CODEC = "aac";
-const RATE = 48000, LEAD = 0.15, GAP = 0.08;
+const RATE = 48000;
 export const canAddVoice = () => canEncodeAudio(CODEC, { numberOfChannels: 2, sampleRate: RATE, bitrate: 160_000 }).catch(() => false);
-/** How long each scene is on screen. */
-export const lengths = (v) => v.cuts ?? timing(v.script.scenes).each;
 
 let speaker; const player = () => (speaker ??= new AudioContext());
 export const decode = (bytes) => player().decodeAudioData(bytes);
@@ -82,12 +79,6 @@ export async function record(limit, onEnd) {
   rec.start(); return { stop: () => rec.state === "recording" && rec.stop() };
 }
 
-/** Lays one narration over a video whose scenes already have fixed lengths. It waits where the picture needs it, and reads up to a quarter faster if it is too long. */
-export function schedule(v, take) {
-  const scenes = lengths(v), total = scenes.reduce((a, b) => a + b, 0), pieces = scenes.map((_, i) => { const d = between(take.line, take.marks[i], take.marks[i + 1] ?? take.line.duration), b = new AudioBuffer({ length: d.length, numberOfChannels: 1, sampleRate: take.line.sampleRate }); b.copyToChannel(d, 0); return b; });
-  for (const speed of [1, 1.06, 1.12, 1.18, 1.25]) { let scene = 0, free = 0; const out = scenes.map((len, i) => { const line = shape(pieces[i], speed), at = Math.max(scene + LEAD, free), end = at + line.duration; free = end + GAP; scene += len; return { at, end, line }; }); if (out.at(-1).end <= total - 0.1) return out; }
-  throw new Problem(`This narration is too long for a ${Math.round(total)} second video. Read it faster, or say less.`);
-}
 /** Mixes spoken lines over music. `music` connects its own sound to the node it is given; that sound drops while someone speaks. */
 export async function mixdown(duration, said, music) {
   const mix = new OfflineAudioContext(2, Math.round(duration * RATE), RATE), low = mix.createGain(), bed = mix.createGain(), press = mix.createDynamicsCompressor();
@@ -98,17 +89,4 @@ export async function mixdown(duration, said, music) {
     const s = mix.createBufferSource(); s.buffer = line; s.connect(press); s.start(at);
   });
   return mix.startRendering();
-}
-/** Adds the narration to a finished video. The picture is copied untouched. */
-export async function addVoice(blob, v, take) {
-  if (!(await canAddVoice())) throw new Problem("This browser cannot save a voice into a video. Open the dashboard in Chrome or Edge on Windows or Mac.");
-  const input = new Input({ formats: ALL_FORMATS, source: new BufferSource(await blob.arrayBuffer()) }), picture = await input.getPrimaryVideoTrack(), duration = await input.computeDuration(), own = await decode(await blob.arrayBuffer());
-  const sound = await mixdown(duration, schedule(v, take), (mix, to) => { const s = mix.createBufferSource(); s.buffer = own; s.connect(to); s.start(); }), output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target: new BufferTarget() });
-  const video = new EncodedVideoPacketSource("avc"), audio = new AudioBufferSource({ codec: CODEC, bitrate: 160_000 }), decoderConfig = await picture.getDecoderConfig();
-  output.addVideoTrack(video, { frameRate: 30 }); output.addAudioTrack(audio); await output.start();
-  try {
-    await Promise.all([(async () => { let first = true; for await (const p of new EncodedPacketSink(picture).packets()) { await video.add(p, first ? { decoderConfig } : undefined); first = false; } video.close(); })(), audio.add(sound).then(() => audio.close())]);
-    await output.finalize();
-  } catch (e) { if (output.state !== "finalized") await output.cancel().catch(() => {}); throw e; }
-  const file = new Blob([output.target.buffer], { type: "video/mp4" }); return { blob: file, ...(await inspect(file, duration)) };
 }

@@ -5,7 +5,7 @@ import { clean, decode, listen, marksOf } from "./voice.js";
 export const NARRATORS = Object.fromEntries([...Array(10).keys()].map((index) => [`v${index}`, { name: `Voice ${index}`, sex: index < 5 ? "female" : "male", index }]));
 export const OWN = "own", FIRST = "v1";
 /** The narrators, for a menu. */
-export const choices = () => ({ ...Object.fromEntries([FIRST, ...Object.keys(NARRATORS).filter((k) => k !== FIRST)].map((k) => [k, [`${NARRATORS[k].name}, ${NARRATORS[k].sex}`]])), [OWN]: ["My own recording"] });
+export const choices = () => ({ ...Object.fromEntries([FIRST, ...Object.keys(NARRATORS).filter((k) => k !== FIRST)].map((k) => [k, [k === FIRST ? `${NARRATORS[k].name}, as in your country videos` : `${NARRATORS[k].name}, ${NARRATORS[k].sex}`]])), [OWN]: ["My own recording"] });
 /** The chosen narrator, or the first one. */
 export const fitting = (id) => (id === OWN || Object.hasOwn(NARRATORS, id ?? "") ? id : FIRST);
 const PACE = { conversational: [1, 0.25], documentary: [0.95, 0.35], enthusiastic: [1.06, 0.18], calm: [0.93, 0.35] }, RATE = 44100, PIECE = 280;
