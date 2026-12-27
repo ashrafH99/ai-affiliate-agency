@@ -60,7 +60,7 @@ async function uploads() {
   return out;
 }
 function writes() {
-  const order = (p) => (p.startsWith("art/") ? 0 : p === LOCK ? 3 : p.startsWith("videos/") ? 2 : 1), files = [], gone = []; let size = 0; if (batch) return batch;
+  const order = (p) => (p.startsWith("art/") ? 0 : p === LOCK ? -1 : p.startsWith("videos/") ? 2 : 1), files = [], gone = []; let size = 0; if (batch) return batch;
   for (const [path, r] of [...dirty].sort((a, b) => order(a[0]) - order(b[0]))) {
     const d = docs.get(path); if (d.data == null) { if (d.version) gone.push({ op: "delete", path, ifVersion: d.version, r }); else dirty.delete(path); continue; }
     const text = JSON.stringify(outgoing(path)); if (files.length === 40 || size + text.length > 850_000) continue; size += text.length; const file = `${work}out/${path.replace("/", "--")}.json`; writeFileSync(file, text); files.push({ op: "set", path, file_path: file, ...(d.version && { ifVersion: d.version }), r, text });
