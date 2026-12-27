@@ -17,11 +17,12 @@ function start() {
   if (team.length) return; const n = (navigator.deviceMemory ?? 0) >= 8 && navigator.hardwareConcurrency >= 4 ? 2 : 1;
   team = Array.from({ length: n }, () => { const w = new Worker(new URL("speaker.js", document.baseURI), { type: "module" }); w.onerror = lost; w.onmessage = ({ data }) => {
     const x = waiting.get(data.n); if (data.share != null) return x?.share(data.share); waiting.delete(data.n);
-    if (data.error) { console.error("narrator:", data.error); x?.no(new Problem("The AI narrator could not read this narration. Try again, or use your own recording.")); } else x?.yes(data.sound); }; return w; });
+    if (data.error) { console.error("narrator:", data.error); x?.no(Object.assign(new Problem("The AI narrator could not read this narration on this device, which may be short of memory. The background shift tries again on its own computer."), { again: true })); } else x?.yes(data.sound); }; return w; });
 }
 const ended = (t) => (/[.!?…,;:]$/.test(t) ? t : `${t}.`);
 /** Reads every line as one flowing narration. The voice speaks several sentences in one breath, so its tone carries on from line to line. */
-export async function speak(id, says, language, delivery, signal, onShare, aloud = (t) => t) {
+export async function speak(...a) { try { return await read(...a); } catch (e) { if (!e?.again || a[4]?.aborted) throw e; /* A reader that failed once keeps its full memory, so it starts afresh. */ lost(); return read(...a); } }
+async function read(id, says, language, delivery, signal, onShare, aloud = (t) => t) {
   const [speed, pause] = PACE[delivery] ?? PACE.conversational, parts = [[]]; let size = 0; for (const t of says.map((x) => ended(aloud(x)))) { if (size && size + t.length > PIECE) { parts.push([]); size = 0; } parts.at(-1).push(t); size += t.length + 1; }
   const shares = parts.map(() => 0), mine = []; let stop; const halt = new Promise((_, no) => { stop = () => { mine.forEach((n) => waiting.delete(n)); lost(); no({ code: "cancelled" }); }; }); halt.catch(() => {}); if (signal?.aborted) { stop(); return halt; } signal?.addEventListener("abort", stop, { once: true });
   let sounds; try {

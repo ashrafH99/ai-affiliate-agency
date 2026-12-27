@@ -268,6 +268,15 @@ const SCENES = (i) => (!i ? "Opening" : i === 6 ? "Ending" : `Fact ${i}`);
 /** Scenes whose fact stayed keep their direction, so only what changed is drawn again. */
 const carry = (old, next) => { for (const x of next) { const was = old.find((y) => y.role === x.role && y.fact === x.fact); if (was) Object.assign(x, { picture: was.picture, camera: was.camera, purpose: was.purpose }); } };
 
+/** The words of the end card when the CEO's rules in Settings fix them, such as: The end card of every video says only "Follow for the next country". */
+export const endWords = (rules) => /end card[^"“”.]*\bonly\s*["“]([^"“”]{3,60})["”]/i.exec(rules ?? "")?.[1].trim().replace(/[.!]+$/, "") ?? "";
+/** Puts exactly those words on the end card and nothing else. The narration stays. */
+export function endCard(v) {
+  const want = endWords(data.settings.rules), s = v.script?.scenes.at(-1); if (!want || s?.role !== "end") return false; const now = [s.title, s.title2, s.cap, s.sub].filter(Boolean).join(" "); if (now.toLowerCase() === want.toLowerCase()) return false;
+  const w = want.split(/\s+/), sizes = w.slice(1).map((_, i) => Math.max(w.slice(0, i + 1).join(" ").length, w.slice(i + 1).join(" ").length) + (/^(the|a|an|for|of|to)$/i.test(w[i]) && w[i + 1] && !/^(the|a|an)$/i.test(w[i + 1]) ? 9 : 0)), cut = w.length > 1 ? sizes.lastIndexOf(Math.min(...sizes)) + 1 : 1;
+  Object.assign(s, { title: w.slice(0, cut).join(" ").toUpperCase(), title2: w.slice(cut).join(" ").toUpperCase(), cap: "", sub: "" }); return true;
+}
+
 /* Production */
 /** When a stopped video is taken up again without anybody pressing a button. */
 const LATER = [10, 30, 120, 360, 720];
@@ -324,7 +333,7 @@ async function work(v, signal, keep) {
   if (data.settings.askVoice && !v.chosen && !v.asset) { v.waits = "voice"; await tell(v, "producer", "", `the script for "${v.title}" is ready. Pick a voice and a delivery on Today, then I record it and make the video.`); await keep(); return "wait"; } delete v.waits;
   let take = await loadTake(v); if (!take) { mark(v, "voice", "doing"); await keep(); take = await narrate(v, signal); mark(v, "voice", "done"); } v.voiced = true; await keep();
   if (!v.drawn) { mark(v, "pictures", "doing"); await keep(); } const arts = await pictures(v, signal); if (!v.drawn) { await lookOver(v, arts, signal); v.drawn = Date.now(); for (const s of v.script.scenes) delete s.sent; log("producer", `Drew the pictures for "${v.title}"`); mark(v, "pictures", "done"); await keep(); }
-  if (!v.asset || v.stale) take = await checkBoard(v, take, arts, signal, keep);
+  if (!v.asset || v.stale) { if (endCard(v)) await keep(); take = await checkBoard(v, take, arts, signal, keep); }
   if (v.recaption) { v.captions = await caption(v, signal, "the script has changed since, so make the texts fit it"); v.recaption = false; await keep(); }
   if (!v.asset || v.stale) {
     const box = await assets; if (!box) throw new Problem("Finished videos cannot be stored here. Open the studio from your own Claude account."); step("Kavin is editing the video", 0); mark(v, "video", "doing"); await keep(); const file = await makeFilm({ ...plan(v, take), arts, signal, onProgress: (x) => step("Kavin is editing the video", x) }); step("Kavin is saving the video"); mark(v, "video", "done"); mark(v, "stored", "doing"); v.rendered = true; await keep(); const clip = await box.upload(file.blob), thumb = await box.upload(file.thumb), old = [v.asset, v.thumb];
@@ -346,6 +355,7 @@ async function replan(v, i, wish, signal) { const s = v.script.scenes[i]; step(`
 async function rephrase(v, i, wish, signal) {
   const s = v.script.scenes[i], f = s.role === "fact" ? v.facts[s.fact] : null, keys = ["say", ...Object.keys(FIELDS[s.role])], brief = `Rewrite one scene of "${v.title}".\nThe whole narration:\n${v.script.scenes.map((x, n) => `${n}. ${x.say}${n === i ? "   <-- this one" : ""}`).join("\n")}\n${f ? `Its checked fact, the only claim you may make: ${f.text}\n` : ""}The scene now: ${JSON.stringify(Object.fromEntries(keys.map((k) => [k, s[k]])))}\n${wish ? `Asked for: ${wish}\n` : ""}Keep about ${words(s.say)} words. If only the words on screen have to change, return "say" exactly as it is, so the narration does not have to be recorded again.${s.role === "end" ? ' On the end card "cap" and "sub" may be empty. If the CEO\'s rules allow only one text there, write it across title and title2 and leave both empty.' : ""}\n${RULES}\nReturn only JSON with the same fields: {${keys.map((k) => `"${k}":""`).join(",")}}`;
   step(`Sofea is rewriting scene ${i + 1}`); let r = await twice(() => ask("copywriter", brief, signal)); try { await editScene(v, i, r); } catch (e) { r = await twice(() => ask("copywriter", `${brief}\nYour last answer had this problem: ${e.message} Correct it.`, signal)); await editScene(v, i, r); }
+  if (endCard(v)) await put("videos", v);
 }
 /** One scene only: a new picture or new words. */
 export async function remake(v, i, what, wish, signal) {
