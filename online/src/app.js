@@ -110,7 +110,7 @@ const pages = {
     <section><div class="mb-4 flex flex-wrap items-end justify-between gap-4"><div><h2 class="text-xl font-bold">Proposed ideas</h2><p class="text-sm text-soft">${prop.length ? "Approve one and the team plans and makes it. Nothing is made before that." : "No proposals are waiting. The team looks for new topics every morning."}</p></div>${newIdeas(wait.length ? "New ideas" : "Find five ideas")}</div><div class="ig">${(prop.length ? prop : wait).map(idea)}</div></section>
     ${done.length ? card("Latest videos", h`<div class="tg">${done.slice(0, 5).map(tile)}</div>`, more("#videos", "All videos")) : ""}</div>`;
   },
-  schedule(tab) { return schedule.page({ card, head, idea, newIdeas, event }, tab); },
+  schedule(tab) { return schedule.page({ card, head, idea, newIdeas, event, poster }, tab); },
   task(id) { return schedule.taskPage({ card, head }, id) ?? missing("task"); },
   ideas(filter = "waiting") {
     const F = { waiting: ["Open", (v) => v.stage === "idea"], approved: ["Chosen", (v) => ["approved", "completed"].includes(v.stage)], rejected: ["Rejected", (v) => v.stage === "rejected"], passed: ["Replaced by newer ideas", (v) => v.stage === "passed"] }, all = P.facts(), key = F[filter] ? filter : "waiting", vs = all.filter(F[key][1]);
@@ -202,7 +202,7 @@ function render(force) {
   if (!data.ready) return void ($("#main").innerHTML = '<p class="text-soft">Opening the studio…</p>');
   if (!moved && !force && (busyWith() || (chatId() && $("#feed")))) { stale = !chatId(); return; }
   const main = $("#main"), page = name === "room" ? chatting.chatPage("") : name === "chat" ? chatting.chatPage(chatId()) : name === "group" ? (arg === "new" || data.chats.has(arg) ? chatting.groupPage(arg) : missing("group")) : name === "meeting" ? (data.meetings.has(arg) ? chatting.meetingPage(data.meetings.get(arg)) : missing("meeting")) : Object.hasOwn(pages, name) ? pages[name](arg || undefined) : pages.dashboard();
-  main.innerHTML = String(page); main.classList.toggle("chatting", Boolean(chatId())); stale = false; shown = location.hash;
+  const at = $(".bw")?.scrollLeft; main.innerHTML = String(page); if (at && !moved && $(".bw")) $(".bw").scrollLeft = at; main.classList.toggle("chatting", Boolean(chatId())); stale = false; shown = location.hash;
   for (const [k, x] of Object.entries(drafts)) { const [where, id] = k.split("|"), e = where === location.hash && document.getElementById(id); if (e) e.value = x; }
   if (moved) { scrollTo(0, 0); $$("header details").forEach((d) => (d.open = false)); }
   if (chatId()) { chatting.markRead(chatId()); nav(); bottom(); } if ($("#checks")) checks();
@@ -264,6 +264,7 @@ const act = {
   async discuss(d) { go(`#chat-${await chatting.discuss(video(d))}`); },
   fix: (d) => corrections(video(d)), async final(d) { const v = video(d); await P.finalYes(v); render(true); say(`Approved. It goes out on ${dayName(v.slot, true)}.`); },
   async filter(d, f, el) { schedule.look[d.k] = el.value; render(true); }, async "filter-clear"() { for (const k of ["who", "cat", "status", "from", "to"]) { schedule.look[k] = ""; const f = document.getElementById(`f-${k}`); if (f) f.value = ""; } render(true); },
+  board(d) { schedule.look.board = d.day; render(true); const w = $(".bw"); if (w) w.scrollLeft = 0; },
   async cal(d) { if (d.day) schedule.look.day = d.day; if (d.mode) schedule.look.mode = d.mode; render(true); },
   async "task-yes"(d) { await plan.edit(d.id, { status: "scheduled" }); render(true); say("Approved. The team does it when its time comes."); if (data.settings.auto) autopilot(); },
   async "task-no"(d) { await plan.edit(d.id, { status: "dropped" }); render(true); say("Cancelled."); },
