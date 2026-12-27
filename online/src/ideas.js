@@ -48,8 +48,9 @@ export async function findIdeas(theme, signal, size = FIVE, extra = false) {
 export async function order(n, theme) { const w = data.want, left = w?.n > 0 ? w.n : 0; data.want = { id: "want", n: Math.max(left, Math.min(20, n || FIVE)), theme: theme || (left ? w.theme : ""), at: Date.now(), tries: 0 }; await put("settings", data.want); globalThis.dispatchEvent?.(new Event("ordered")); }
 /** Works through the order, five at a time, and saves after each lot. */
 export async function deliver(signal) {
-  const w = data.want, was = w.at; w.tries = (w.tries ?? 0) + 1; await put("settings", w); let got = 0;
-  while (data.want.n > 0) { const have = ideas().length; await findIdeas(data.want.theme, signal, Math.min(FIVE, data.want.n), true); const more = Math.max(1, ideas().length - have); got += more; data.want = { ...data.want, n: Math.max(0, data.want.n - more), ...(data.want.at === was && { tries: 0 }) }; await put("settings", data.want); }
+  const was = data.want.at; let got = 0;
+  try { while (data.want.n > 0) { const have = ideas().length; await findIdeas(data.want.theme, signal, Math.min(FIVE, data.want.n), true); const more = Math.max(1, ideas().length - have); got += more; data.want = { ...data.want, n: Math.max(0, data.want.n - more), ...(data.want.at === was && { tries: 0 }) }; await put("settings", data.want); } }
+  catch (e) { if (e?.code !== "cancelled" && !signal?.aborted) { data.want = { ...data.want, tries: (data.want.tries ?? 0) + 1 }; await put("settings", data.want); } throw e; } // Only a real failure counts, not a window that was closed.
   return `${got} new ideas for the CEO.`;
 }
 /** `by` says why the team chose it. Without it, the CEO decided. */
