@@ -94,7 +94,7 @@ function flag(ctx, img, t, x, y, w) {
 /** The opening and the ending share one design: the title, the presenter waving, and the flag when the topic is a country. */
 function cover(ctx, film, s, t, art, talk, end) {
   const { look } = film; dots(ctx, look, 0, t, end); const pop = end ? out(at(t, 0.1, 0.4)) : 1; ctx.save(); ctx.globalAlpha = pop; text(ctx, s.title.toUpperCase(), 540, 323, `${sized(ctx, s.title.toUpperCase(), "FilmHead", 126, 1000)}px FilmHead`, PAPER); text(ctx, s.title2.toUpperCase(), 540, 434, `${sized(ctx, s.title2.toUpperCase(), "FilmHead", 104, 1000)}px FilmHead`, ACCENTS[look.accent]); ctx.restore();
-  framed(ctx, look, () => { picture(ctx, look, art, t + 3, 0, s.camera === "close" ? "push" : s.camera); if (film.flag) flag(ctx, film.flag, t, look.frame === "circle" ? 210 : 190, 620, 420); ctx.save(); ctx.translate(706, 1046); host(ctx, t, talk, { shirt: SHIRTS[look.shirt], wave: true }); ctx.restore(); });
+  framed(ctx, look, () => { picture(ctx, look, art, t + 3, 0, s.camera === "close" ? "push" : s.camera); if (film.flag) flag(ctx, film.flag, t, look.frame === "circle" ? 210 : 190, 620, 420); ctx.save(); ctx.translate(706, 1046); host(ctx, t, talk, { shirt: SHIRTS[look.shirt], wave: true }); ctx.restore(); if (art?.front) { ctx.save(); ctx.translate(CX, CY); paint(ctx, art.front, t + 3, 936); ctx.restore(); } });
   captions(ctx, s.cap, s.sub, t, end ? 0.5 : -1, 1e9);
 }
 function scene(ctx, film, s, t, arts, talk) {

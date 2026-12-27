@@ -4,7 +4,7 @@ import { at, back, loadPicture } from "./studio.js";
 export const MOVES = ["still", "float", "sway", "spin", "pulse", "slide", "rise"];
 const SIZE = 800, NS = "http://www.w3.org/2000/svg";
 /** Accepts a drawing only if it renders, fills the frame and shows more than flat colour. */
-export async function readArt(text) {
+export async function readArt(text, fills = true) {
   const svg = String(text).match(/<svg[\s\S]*<\/svg>/i)?.[0]; if (!svg || svg.length > 90_000) throw new Error("no usable drawing came back");
   const doc = new DOMParser().parseFromString(svg, "image/svg+xml"), root = doc.documentElement; if (doc.querySelector("parsererror") || root.localName !== "svg") throw new Error("the drawing was not valid SVG");
   doc.querySelectorAll("script,foreignObject,image,text,style,animate,animateTransform,animateMotion,set,a").forEach((e) => e.remove()); root.setAttribute("xmlns", NS); root.setAttribute("viewBox", "0 0 800 800"); root.setAttribute("width", SIZE); root.setAttribute("height", SIZE);
@@ -14,7 +14,7 @@ export async function readArt(text) {
   if (!parts.length) throw new Error("the drawing was empty");
   const clean = text2(root.children), whole = await loadPicture(new Blob([clean], { type: "image/svg+xml" })), { data, width, height } = whole.getContext("2d").getImageData(0, 0, whole.width, whole.height), seen = new Map(); let full = 0, n = 0;
   for (let y = 0; y < height; y += 10) for (let x = 0; x < width; x += 10) { if (Math.hypot(x - width / 2, y - height / 2) > width * 0.48) continue; const i = (y * width + x) * 4; n++; if (data[i + 3] > 200) full++; const c = (data[i] >> 5) * 64 + (data[i + 1] >> 5) * 8 + (data[i + 2] >> 5); seen.set(c, (seen.get(c) ?? 0) + 1); }
-  if (full / n < 0.9) throw new Error("the background did not fill the whole 800 by 800 picture"); if (Math.max(...seen.values()) / n > 0.86 || seen.size < 5) throw new Error("the drawing was almost empty");
+  if (fills && full / n < 0.9) throw new Error("the background did not fill the whole 800 by 800 picture"); if (fills && (Math.max(...seen.values()) / n > 0.86 || seen.size < 5)) throw new Error("the drawing was almost empty");
   const layers = []; for (const p of parts) { const picture = parts.length === 1 ? whole : await loadPicture(new Blob([text2([...defs, ...p.nodes])], { type: "image/svg+xml" })); layers.push({ move: p.move, step: p.step, until: p.until, picture, ...middle(p.move === "still" && !p.step && !p.until ? null : picture) }); }
   return { svg: clean, layers, whole };
 }
