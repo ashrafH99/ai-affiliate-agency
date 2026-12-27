@@ -68,7 +68,7 @@ export async function claude() {
 export const canSearch = async () => Boolean((await (await ai)?.limits().catch(() => null))?.webSearch);
 
 /* Saved data. Every item is its own document, kept in memory while the page is open. */
-export const DEFAULTS = { topics: "", avoid: "", rules: "", voice: "v1", delivery: "conversational", music: null, auto: true, asked: "", askVoice: false, postAt: "19:00", askIdea: true, pins: [] };
+export const DEFAULTS = { topics: "", avoid: "", rules: "", voice: "v1", delivery: "conversational", format: "documentary", music: null, auto: true, asked: "", askVoice: false, postAt: "19:00", askIdea: true, pins: [] };
 export const data = { ready: false, offline: false, settings: { ...DEFAULTS }, videos: new Map(), chats: new Map(), meetings: new Map(), decisions: new Map(), reviews: new Map(), tasks: new Map(), activity: [], cloud: null, plans: null, want: null, bin: new Map() };
 const pending = new Map();
 /** Saves one document. Writes to the same document wait for each other. `mix` joins it with what is stored, for documents that two places write to. */

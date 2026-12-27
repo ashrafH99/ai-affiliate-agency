@@ -1,6 +1,7 @@
 // The team running itself: planning, proposing, producing and correcting. The page runs this while it is open, and the cloud computer runs the same code day and night.
 import { data, put, today } from "./core.js";
 import { completed, ideas, planSlot, produce, queue } from "./facts.js";
+import { canFilm } from "./doc.js";
 import { decide, deliver, findIdeas, present } from "./ideas.js";
 import { doTask, during, ensure, fromCeo, full, ownLine, planning, plus, proposals, routine, syncVideo } from "./plan.js";
 import { agree } from "./team.js";
@@ -11,7 +12,7 @@ export const GROUPS = { 1: "You asked for it", 2: "Urgent or already begun", 3: 
 export function line() {
   const out = [], add = (p, job, name, x = {}) => out.push({ p, job, name, who: "", href: "", why: "", at: 0, ...x }), soon = plus(today(), 1), stop = full();
   if (data.want?.n > 0) add(1, { kind: "want" }, `Find the ${data.want.n} ideas you asked for`, { who: "researcher", href: "#schedule-ideas", why: (data.want.tries ?? 0) >= 3 ? "It did not work three times. Ask again in the chat, with another theme." : "" });
-  for (const v of queue()) add(v.fixing ? 1 : v.started || (v.slot ?? v.target ?? "9") <= soon ? 2 : 3, { kind: "make", v }, v.title, { v, href: `#video-${v.id}`, why: v.waits ? "Waiting for your choice of voice." : v.paused ? "You stopped it. Press Carry on when the team may go on." : v.retry > Date.now() ? v.failed || "It is tried again soon." : stop && !v.started ? "Five finished videos wait for you first." : "", at: v.retry > Date.now() ? v.retry : 0 });
+  for (const v of queue()) add(v.fixing ? 1 : v.started || (v.slot ?? v.target ?? "9") <= soon ? 2 : 3, { kind: "make", v }, v.title, { v, href: `#video-${v.id}`, why: v.waits === "film" && !canFilm() ? "Ready to film. The render computer starts within the hour, also when this page is closed." : v.waits && v.waits !== "film" ? "Waiting for your choice of voice." : v.paused ? "You stopped it. Press Carry on when the team may go on." : v.retry > Date.now() ? v.failed || "It is tried again soon." : stop && !v.started ? "Five finished videos wait for you first." : "", at: v.retry > Date.now() ? v.retry : 0 });
   if (ideas().some((v) => !v.talked && !v.proposal)) add(4, { kind: "agree" }, "Talk over the new ideas and choose what to propose", { who: "analyst", href: "#ideas" });
   const talk = routine("talk"), look = routine("ideas"); if (look) add(4, { kind: "find", id: look.id }, look.name, { who: look.to, href: `#task-${look.id}` });
   if (talk) add(5, { kind: "plan", id: talk.id }, talk.name, { who: talk.to, href: `#task-${talk.id}` });

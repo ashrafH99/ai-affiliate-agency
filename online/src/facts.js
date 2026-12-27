@@ -9,6 +9,7 @@ import { packLine, unpackLine } from "./voice.js";
 import { review } from "./quality.js";
 import { freeDay, syncVideo } from "./plan.js";
 import { close, huddle } from "./team.js";
+import * as doc from "./doc.js";
 import { ask, counted, job, notify, optional, other, search, step, twice, write } from "./work.js";
 
 /** The stages of one video, in order: a key, the name, who does it. */
@@ -28,8 +29,8 @@ const dayOf = (t) => new Date(t).toLocaleDateString("en-CA", { timeZone: "Asia/K
 /** How far a video has come, counted in stages. A stage counts only when all before it are done. */
 /** What Farah confirmed on the storyboard. Any later change to the words on screen, the script or a picture needs a new yes. */
 const boardKey = (v) => { let n = 2166136261; for (const c of JSON.stringify([v.script?.scenes.map(({ sent, redrawn, doubt, ...s }) => s), v.look, v.drawn])) n = Math.imul(n ^ c.charCodeAt(0), 16777619); return (n >>> 0).toString(36); };
-const boarded = (v) => Boolean(v.script && v.drawn && v.board?.key === boardKey(v));
-export const reached = (v) => { const made = v.asset && !v.stale, n = [true, v.approved || v.stage === "completed", v.facts, v.script && v.captions, v.direction || v.drawn, v.voiced, v.drawn, made || boarded(v), made || v.rendered, made, made && (v.qc?.approved || v.overruled), v.slot || v.published].findIndex((x) => !x); return n < 0 ? STAGES.length : n; };
+const boarded = (v) => doc.isDoc(v) ? Boolean(v.board?.doc) : Boolean(v.script && v.drawn && v.board?.key === boardKey(v));
+export const reached = (v) => { const made = v.asset && !v.stale, n = [true, v.approved || v.stage === "completed", v.facts, v.script && v.captions, (v.direction && !v.replan) || v.drawn, v.voiced, v.drawn, made || boarded(v), made || v.rendered, made, made && (v.qc?.approved || v.overruled), v.slot || v.published].findIndex((x) => !x); return n < 0 ? STAGES.length : n; };
 /** Writes down when a stage started, finished or failed, and how often it was tried. */
 export function mark(v, key, status, error = "") { const was = v.steps?.[key] ?? {}, now = Date.now(); v.steps = { ...v.steps, [key]: { ...was, status, ...(status === "doing" ? { from: now, runs: (was.runs ?? 0) + 1, error: "" } : { at: now, error }) } }; }
 const doing = (v) => STAGES.find(([k]) => v.steps?.[k]?.status === "doing")?.[0];
@@ -48,8 +49,8 @@ export const onNote = (f) => (post = f);
 /** One colleague hands work to another, or sends it back. It is kept with the video and shown in the team group. */
 export async function tell(v, from, to, text) { const t = str(text, 500); if (!t) return; v.notes = [...list(v.notes), { from, to, text: t, at: Date.now() }].slice(-30); await post(from, `${TEAM[to] ? `${TEAM[to].name}, ` : ""}${t}`); }
 /** What the CEO said about this video before it was made: requested changes, and the talk about it in its own group. */
-const wishes = (v) => { const said = [...data.chats.values()].filter((c) => c.about === v.id).flatMap((c) => c.messages.filter((m) => m.a === "ceo" && m.t).map((m) => m.t.slice(0, 300))).slice(-8), all = [...list(v.asks).map((x) => x.wish), ...said]; return all.length ? `The CEO said this about the video, so respect it: ${all.join(" / ")}\n` : ""; };
-const strategy = (v) => (v.review ? `Mei Ling's strategy: ${v.review.angle} What keeps people watching: ${v.review.keeps} Weak point to fix: ${v.review.weakness} ${v.review.improve}\n` : "");
+export const wishes = (v) => { const said = [...data.chats.values()].filter((c) => c.about === v.id).flatMap((c) => c.messages.filter((m) => m.a === "ceo" && m.t).map((m) => m.t.slice(0, 300))).slice(-8), all = [...list(v.asks).map((x) => x.wish), ...said]; return all.length ? `The CEO said this about the video, so respect it: ${all.join(" / ")}\n` : ""; };
+export const strategy = (v) => (v.review ? `Mei Ling's strategy: ${v.review.angle} What keeps people watching: ${v.review.keeps} Weak point to fix: ${v.review.weakness} ${v.review.improve}\n` : "");
 
 /* Research and the second check */
 const known = (v) => [...DONE.flatMap(([c, f]) => f.split("; ").map((x) => `${c}: ${x}`)), ...facts().filter((x) => x !== v && x.facts).flatMap((x) => x.facts.map((f) => f.text))];
@@ -59,7 +60,7 @@ ${strategy(v)}${v.better ? `The team agreed to make it stronger like this: ${v.b
 Return only JSON: {"facts":[{"label":"the subject, 1 to 3 words","text":"the fact in one or two exact sentences, with figures in digits","urls":["1 to 3 exact pages you found that state it"]}]}`, signal));
   return list(value?.facts).map((f) => ({ label: str(f?.label, 40), text: str(f?.text, 400), sources: real(f?.urls, found) })).filter((f) => f.label && f.text && f.sources.length && !known(v).some((k) => alike(k, f.text) > 0.8) && !avoid.some((k) => alike(k, f.text) > 0.8));
 }
-async function verify(v, candidates, signal) {
+export async function verify(v, candidates, signal) {
   step(`Farah is checking ${candidates.length} facts again`); const { value, found } = await twice(() => search("content", `Check each statement below yourself with a new web search. Look for a different page from the one given, and try to prove it wrong.\n${candidates.map((f, i) => `${i + 1}. ${f.text} (from ${f.sources[0].url})`).join("\n")}
 "right" is true only if a reliable page you found states it. If a detail is off or out of date, correct the text and set "right" to true for the corrected text. If sources disagree or it is a myth, set it to false.
 Return only JSON: {"checks":[{"number":1,"right":true,"text":"the statement, corrected if needed, figures in digits","urls":["the exact pages you found that state it"],"surprise":1-10,"note":"what you corrected or why it fails, or empty"}]}`, signal));
@@ -200,7 +201,7 @@ async function checkBoard(v, take, arts, signal, keep) {
 
 /* The narration */
 const PIECE = 100_000; export const spoken = (v) => v.script.scenes.map((s) => s.say); const same = (a, b) => list(a).join("\n") === b.join("\n");
-async function clearTake(id, keep = 0) { const d = await saved(id).catch(() => null); if (!d) return; await Promise.all([...Array(d.pieces).keys()].filter((k) => k >= keep).map((k) => drop("art", `${id}-${k}`))); if (!keep) await drop("art", id); }
+export async function clearTake(id, keep = 0) { const d = await saved(id).catch(() => null); if (!d) return; await Promise.all([...Array(d.pieces).keys()].filter((k) => k >= keep).map((k) => drop("art", `${id}-${k}`))); if (!keep) await drop("art", id); }
 /** The saved narration by the chosen narrator, if the words are still the same. */
 export async function loadTake(v) { const id = `${v.id}-${v.voice === OWN ? "own" : "voice"}`, d = await saved(id); if (!d || !same(d.says, spoken(v)) || (d.by && (d.by !== v.voice || d.delivery !== v.delivery))) return null; const all = await Promise.all([...Array(d.pieces).keys()].map((k) => saved(`${id}-${k}`))); if (all.some((p) => p?.at !== d.at)) return null; return { line: await unpackLine(all.map((p) => p.sound).join("")), marks: d.marks, says: d.says, at: d.at, ...(d.by && { by: d.by, delivery: d.delivery }) }; }
 export async function saveTake(v, take) { const id = `${v.id}-${take.by ? "voice" : "own"}`, sound = await packLine(take.line), at = take.at = Date.now(), pieces = Math.ceil(sound.length / PIECE); await clearTake(id, pieces); for (let k = 0; k < pieces; k++) await put("art", { id: `${id}-${k}`, at, sound: sound.slice(k * PIECE, (k + 1) * PIECE) }); await put("art", { id, at, pieces, says: take.says, marks: take.marks, ...(take.by && { by: take.by, delivery: take.delivery }) }); }
@@ -230,8 +231,8 @@ const EMPTY = /^(fyp|foryou|foryoupage|viral|viralvideo|trending|trend|explore|e
 /** Eight words in a row that the narrator also says. */
 const echo = (text, said) => { const f = (t) => plain(t).toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, "").split(/\s+/).filter(Boolean), a = f(text), b = ` ${f(said).join(" ")} `; return a.some((_, i) => i + 8 <= a.length && b.includes(` ${a.slice(i, i + 8).join(" ")} `)); };
 /** Title, captions for three platforms, researched hashtags, call to action and pinned comment. */
-async function caption(v, signal, wish = "") {
-  step(`Sofea is writing the posting texts for "${v.title}"`); const said = v.script.scenes.map((s) => s.say).join(" "), all = v.facts.map((f) => f.text).join(" "), brief = `Write the posting texts for this video.\nWorking title: ${v.title}\nNarration: ${said}\nChecked facts: ${all}\n${strategy(v)}${wish ? `This is a rewrite. Change this: ${wish}\nThe last version was: ${JSON.stringify(v.captions ?? {})}\n` : ""}Write like a real person who runs a small facts account. A caption makes people curious and adds something the narrator does not say, taken from the checked facts. Do not repeat the narration, do not give away number five, and use no fact or figure from anywhere else. No clichés, no wall of emojis, no clickbait that the video does not answer.
+export async function caption(v, signal, wish = "") {
+  step(`Sofea is writing the posting texts for "${v.title}"`); const said = v.script.scenes.map((s) => s.say).join(" "), all = v.facts.map((f) => f.text).join(" "), brief = `Write the posting texts for this video.\nWorking title: ${v.title}\nNarration: ${said}\nChecked facts: ${all}\n${strategy(v)}${wish ? `This is a rewrite. Change this: ${wish}\nThe last version was: ${JSON.stringify(v.captions ?? {})}\n` : ""}Write like a real person who runs a small facts account. A caption makes people curious and adds something the narrator does not say, taken from the checked facts. Do not repeat the narration, do not give away the best part, and use no fact or figure from anywhere else. No clichés, no wall of emojis, no clickbait that the video does not answer.
 Hashtags: search the web for the tags people really use for this subject on TikTok, Instagram and YouTube. For each platform choose 3 to 5 that fit this video exactly, mixing niche ones with one or two broad ones. No generic tags such as fyp or viral. Do not claim that a tag is trending unless a page you found says so.
 Return only JSON: {"title":"an engaging title for the video, at most 70 characters","tiktok":"1 or 2 short lines and a question, at most 200 characters","instagram":"3 to 5 short lines with line breaks, a question at the end, at most 600 characters","youtube":"a title-like first line, then 2 sentences, at most 400 characters","cta":"the call to action, one short sentence that fits this video","pinned":"the comment we pin: it starts a conversation or adds one checked detail, at most 200 characters","tags":{"tiktok":["without #"],"instagram":[""],"youtube":[""]},"tagNotes":[{"tag":"","kind":"niche or broad","why":"why it fits, a few words"}]}. Put no hashtags in the captions.`;
   const read = ({ value: r, found }) => {
@@ -278,26 +279,28 @@ export function endCard(v) {
 }
 
 /* Production */
+/** Waits for the CEO, or for the computer that can film. */
+export const held = (v) => (v.waits === "film" ? !doc.canFilm() : Boolean(v.waits));
 /** When a stopped video is taken up again without anybody pressing a button. */
 const LATER = [5, 15, 30, 60, 120];
-export const ready = (v) => !v.paused && !v.waits && !(v.retry > Date.now());
+export const ready = (v) => !v.paused && !held(v) && !(v.retry > Date.now());
 /** Makes an agreed video and keeps improving it until Farah approves it. Every finished step is saved, so it always carries on where it stopped. */
 export async function produce(v, signal) {
   if (!["approved", "completed"].includes(v.stage)) throw new Problem("The team has not agreed on this idea yet."); const before = counted(); v.failed = ""; v.held = false; delete v.paused; delete v.retry; v.started ??= Date.now(); const keep = async () => { await put("videos", v); await syncVideo(v); notify(); };
   try {
-    await keep(); if (v.asset && v.qc && !v.qc.approved && (!v.stale || v.fixing || v.plan?.length)) { await correct(v, signal, keep); delete v.fixing; await keep(); }
+    await keep(); if (v.asset && v.qc && !v.qc.approved && (!v.stale || v.fixing || v.plan?.length)) { await (doc.isDoc(v) ? doc.correct : correct)(v, signal, keep); delete v.fixing; await keep(); }
     for (let round = 0; ; round++) {
-      if ((await work(v, signal, keep)) === "wait") { v.replies = (v.replies ?? 0) + counted() - before; await keep(); return v; }
-      if (!v.qc) { mark(v, "approval", "doing"); await keep(); const was = v.lastQc; v.qc = was ? { ...was } : null; let qc; try { qc = await review(v, signal, list(v.rounds).length); } catch (e) { v.qc = null; throw e; } v.qc = qc; delete v.lastQc; v.checked = (v.checked ?? 0) + 1; v.checks = [...list(v.checks).filter((t) => t > Date.now() - 864e5), Date.now()]; mark(v, "approval", v.qc.approved ? "done" : "back"); if (v.qc.approved) await tell(v, "content", "producer", v.qc.message); log("content", v.qc.approved ? `Approved "${v.title}"` : `Sent "${v.title}" back: ${v.qc.message}`); await keep(); }
+      if ((await (doc.isDoc(v) ? doc.work : work)(v, signal, keep)) === "wait") { v.replies = (v.replies ?? 0) + counted() - before; await keep(); return v; }
+      if (!v.qc) { mark(v, "approval", "doing"); await keep(); const was = v.lastQc; v.qc = was ? { ...was } : null; let qc; try { qc = await (doc.isDoc(v) ? doc.review : review)(v, signal, list(v.rounds).length); } catch (e) { v.qc = null; throw e; } v.qc = qc; delete v.lastQc; v.checked = (v.checked ?? 0) + 1; v.checks = [...list(v.checks).filter((t) => t > Date.now() - 864e5), Date.now()]; mark(v, "approval", v.qc.approved ? "done" : "back"); if (v.qc.approved) await tell(v, "content", "producer", v.qc.message); log("content", v.qc.approved ? `Approved "${v.title}"` : `Sent "${v.title}" back: ${v.qc.message}`); await keep(); }
       if (v.qc.approved) break;
       const today = list(v.checks).filter((t) => t > Date.now() - 864e5).length;
       if (round >= ROUNDS || today >= DAILY) { v.held = true; v.retry = today >= DAILY ? Math.min(...v.checks) + 864e5 : Date.now() + 60 * 60_000; throw new Problem(`Farah has checked it ${v.checked} times and it is still not good enough: ${v.qc.message} The team takes a break, so this one video does not use up your Claude plan, and goes on by itself later.`); }
-      await correct(v, signal, keep);
+      await (doc.isDoc(v) ? doc.correct : correct)(v, signal, keep);
     }
     v.stage = "completed"; v.finished ??= Date.now(); delete v.tries; await postTime(v, signal); await planSlot(v); v.replies = (v.replies ?? 0) + counted() - before; await keep(); return v;
   } catch (e) {
     v.replies = (v.replies ?? 0) + counted() - before; if (e?.code === "cancelled") { if (signal?.reason === "elsewhere") throw e; v.paused = true; const k = doing(v); if (k) mark(v, k, "stopped"); }
-    else { v.failed = explain(e); const k = doing(v); if (k) mark(v, k, "failed", v.failed); if (e?.code === "rate_limited") v.retry = Date.now() + 10 * 60_000; else if (!v.held) { v.tries = (v.tries ?? 0) + 1; v.retry = Date.now() + LATER[Math.min(v.tries, LATER.length) - 1] * 60_000; } }
+    else { v.failed = explain(e); doc.diary(v, "content", v.failed, false); const k = doing(v); if (k) mark(v, k, "failed", v.failed); if (e?.code === "rate_limited") v.retry = Date.now() + 10 * 60_000; else if (!v.held) { v.tries = (v.tries ?? 0) + 1; v.retry = Date.now() + LATER[Math.min(v.tries, LATER.length) - 1] * 60_000; } }
     await put("videos", v).then(() => syncVideo(v)).catch(() => {}); throw e;
   }
 }
@@ -370,7 +373,7 @@ export async function remake(v, i, what, wish, signal) {
 }
 export async function rewrite(v, wish, signal) { const next = await script(v, signal, wish || "a clearly different way to tell it, with a new hook"); if (!wish) carry(v.script.scenes, next.scenes); v.script = next; if (wish) delete v.direction; await changed(v, { drawn: 0, recaption: true }); }
 /** Removes a video and everything stored for it. Its topic stays in the history, so it is not suggested again. */
-export async function eraseFiles(v) { const box = await assets; if (v.script) { await Promise.all([...v.script.scenes.keys()].map((i) => drop("art", artId(v, i)).catch(() => {})), drop("art", artId(v, "front")).catch(() => {})); for (const k of ["voice", "own"]) await clearTake(`${v.id}-${k}`).catch(() => {}); } for (const a of [v.asset, v.thumb]) if (a) await box?.delete(a).catch(() => {}); }
+export async function eraseFiles(v) { const box = await assets; await doc.eraseShots(v); for (const x of list(v.versions)) for (const a of [x.asset, x.thumb]) if (a && a !== v.asset && a !== v.thumb) await box?.delete(a).catch(() => {}); if (v.script) { await Promise.all([...v.script.scenes.keys()].map((i) => drop("art", artId(v, i)).catch(() => {})), drop("art", artId(v, "front")).catch(() => {})); for (const k of ["voice", "own"]) await clearTake(`${v.id}-${k}`).catch(() => {}); } for (const a of [v.asset, v.thumb]) if (a) await box?.delete(a).catch(() => {}); }
 /** What stays of a deleted video, so its topic is not suggested again. */
 export function stub(v) { const stub = { stage: v.stage === "approved" ? "rejected" : "deleted", decided: Date.now() }; for (const k of ["id", "kind", "day", "order", "created", "title", "hook", "about", "why", "audience", "points", "seconds", "score", "potential", "now", "country", "sources", "review", "pick", "asks", "voice", "delivery"]) if (v[k] !== undefined) stub[k] = v[k]; return stub; }
 export async function remove(v) { await eraseFiles(v); const s = stub(v); await put("videos", s); data.videos.set(v.id, s); }
@@ -386,7 +389,7 @@ How we work: the team runs by itself, also in the background while the CEO is aw
 On the calendar: ${completed().filter((v) => v.slot && !v.published).map((v) => `"${v.title}" on ${v.slot} at ${v.slotAt}, ${v.ok ? "approved by the CEO" : "waiting for the CEO's final yes"}`).join("; ") || "nothing yet"}.
 In progress: ${job.busy ? `${job.title}, ${job.step}` : other.title ? `${other.title}, ${other.step || "working"} (${other.cloud ? "in the background" : "in another window"})` : "nothing is running"}.
 ${topic ? `THIS GROUP WAS OPENED TO DISCUSS: ${ideaLine(topic)} Status: ${topic.stage === "idea" ? "waiting to be chosen" : topic.stage}.\n` : ""}${data.want?.n > 0 ? `ORDERED by the CEO and still to be found by Aina: ${data.want.n} more ideas${data.want.theme ? ` about ${data.want.theme}` : ""}.\n` : ""}Ideas not chosen yet: ${ideas().map(ideaLine).join(" / ") || "none"}.
-Being made or waiting in line: ${queue().map((v) => `"${v.title}" at ${STEPS[Math.min(STEPS.length - 1, reached(v))][0].toLowerCase()}${v.waits ? ", waiting for the CEO to choose the voice" : ""}${v.failed ? `, stopped: ${v.failed}` : ""}`).join("; ") || "none"}.
+Being made or waiting in line: ${queue().map((v) => `"${v.title}" at ${STEPS[Math.min(STEPS.length - 1, reached(v))][0].toLowerCase()}${v.waits === "film" ? ", waiting for the render computer" : v.waits ? ", waiting for the CEO to choose the voice" : ""}${v.failed ? `, stopped: ${v.failed}` : ""}`).join("; ") || "none"}.
 Finished: ${done.slice(0, 10).map((v) => `"${v.title}" [${v.published ? `published ${v.published}` : "not published yet"}${v.stale ? ", has changes that are not in the MP4 yet" : ""}]`).join("; ") || "none yet"}.
 ${now ? `Latest notes between colleagues on "${now.title}": ${now.notes.slice(-8).map((n) => `${TEAM[n.from]?.name ?? "Someone"}${TEAM[n.to] ? ` to ${TEAM[n.to].name}` : ""}: ${n.text.slice(0, 220)}`).join(" / ")}\n` : ""}Made by the CEO before the studio, and our quality benchmark: ${DONE.map(([c]) => c).join(", ")}.
 Scenes of the newest finished video: ${done[0]?.script.scenes.map((s, i) => `${i}: ${s.label ?? s.title}${s.big ? ` / ${s.big}` : ""}`).join("; ") ?? "none"}.

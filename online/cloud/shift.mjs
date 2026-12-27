@@ -31,12 +31,15 @@ if (command !== "serve") {
 /* What the studio holds: every document with its version in the live studio, and what still has to be written there. */
 const docs = new Map(), dirty = new Map(), blobs = new Map(), ids = new Map(), trash = new Set(); let rev = 0, batch = null, last = 0, story = "", said = "", over = null, halt = false, blobN = 0, page, browser;
 const note = (t) => appendFileSync(`${work}log.txt`, `${new Date().toISOString()} ${t}\n`), read = (path) => docs.get(path)?.data;
+/** The same content is not written again, in whatever order its fields come. */
+const canon = (x) => JSON.stringify(x, (_, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
 const change = (path, data) => { const d = docs.get(path) ?? { version: 0 }; d.data = data; docs.set(path, d); dirty.set(path, ++rev); };
 const load = (name, file) => { for (const line of readFileSync(file, "utf8").split("\n")) { let d; try { d = JSON.parse(line); } catch { continue; } if (d?.id && d.data) docs.set(`${name}/${d.id}`, { data: d.data, version: d.version, live: d.data }); } };
 /** Files made here have a name of their own until they are stored in the live studio. */
+let films; const filmed = async (x) => { films ??= (await import("../../film/service.mjs")).service(work.slice(0, -1)); if (x.asset) x = { ...x, file: blobs.get(x.asset)?.path }; if (x.do === "look" && !x.file) return { error: "The file is not on this computer any more. It has to be rendered again." }; const r = await films.call(x); if (x.do !== "finish" || r.error) return r; const [asset, thumb] = [[r.file, "video/mp4"], [r.poster, "image/jpeg"]].map(([path, type]) => { const id = `local-${Date.now().toString(36)}${++blobN}`; blobs.set(id, { path, type, ready: true }); return id; }); return { ...r, asset, thumb }; };
 const local = (id) => typeof id === "string" && id.startsWith("local-") && !ids.has(id), named = (data) => { let t = JSON.stringify(data); for (const [a, b] of ids) t = t.replaceAll(`"${a}"`, `"${b}"`); return JSON.parse(t); };
 /** A version Farah has not approved is not sent. The live page keeps the last stored file until then. */
-const outgoing = (path) => { const d = named(read(path)); if (path.startsWith("videos/") && (local(d.asset) || local(d.thumb))) { const old = docs.get(path).live; if (old?.asset && !trash.has(old.asset)) Object.assign(d, { asset: old.asset, thumb: old.thumb, duration: old.duration, stale: true }); else { delete d.asset; delete d.thumb; } } return d; };
+const outgoing = (path) => { const d = named(read(path)); if (path.startsWith("videos/") && (local(d.asset) || local(d.thumb))) { const old = docs.get(path).live; if (old?.asset && !trash.has(old.asset)) Object.assign(d, { asset: old.asset, thumb: old.thumb, duration: old.duration, stale: true }); else { delete d.asset; delete d.thumb; } } if (path.startsWith("videos/") && d.versions) d.versions = d.versions.map(({ asset, thumb, ...x }) => ({ ...x, ...(asset && !local(asset) && { asset, thumb }) })); return d; };
 const lockNow = () => ({ ...read(LOCK), id: "lock", by: ME, cloud: true, at: Date.now(), title: read(LOCK)?.title ?? "Starting the shift" });
 
 function theirs(path, file) {
@@ -96,7 +99,7 @@ async function answer({ input, images = [], web }) {
 }
 if (process.env.SHIFT_FAKE) note("Claude is played by a test here.");
 
-/* What the page finds in place of the live studio */
+/* What the page finds in place of the live studio. studioFilm is the camera: the page has none of its own. */
 const stand = () => {
   const post = async (path, body) => (await fetch(path, { method: "POST", body: JSON.stringify(body) })).json(), fz = (o) => { if (o && typeof o === "object") { Object.values(o).forEach(fz); Object.freeze(o); } return o; }, b64 = (b) => new Promise((r) => { const f = new FileReader(); f.onload = () => r(f.result.split(",")[1]); f.readAsDataURL(b); });
   const ask = async (input, o = {}) => { if (o.signal?.aborted) throw { code: "cancelled" }; const images = await Promise.all([].concat(o.images ?? []).map(async (b) => ({ type: b.type, data: await b64(b) }))), r = await Promise.race([globalThis.fakeClaude ? globalThis.fakeClaude(input, o) : post("/claude", { input, images, web: Boolean(o.webSearch) }), new Promise((_, no) => o.signal?.addEventListener("abort", () => no({ code: "cancelled" }), { once: true }))]); if (r.error) throw r.error; return r; };
@@ -105,7 +108,7 @@ const stand = () => {
   const col = (name, by, dir, n) => ({ orderBy: (b, d) => col(name, b, d, n), limit: (k) => col(name, by, dir, k), get: async () => { const all = await post("/db", { list: name }); if (by) all.sort((a, b) => ((a.data[by] ?? 0) - (b.data[by] ?? 0)) * (dir === "desc" ? -1 : 1)); return { docs: all.slice(0, n).map((d) => ({ id: d.id, data: () => fz(d.data) })) }; } });
   const db = { collection: (c) => col(c), doc: (path) => ({ get: async () => { const { data } = await post("/db", { get: path }); return { exists: data != null, data: () => fz(data) }; }, set: (data) => post("/db", { set: path, data }), delete: () => post("/db", { drop: path }) }) };
   const assets = { upload: async (b) => { const { id } = await (await fetch("/up", { method: "POST", headers: { "content-type": b.type }, body: b })).json(); return { id, url: `/_blob/${id}`, sizeBytes: b.size }; }, delete: (id) => post("/db", { trash: id }), list: async () => ({ usage: { bytes: 0, maxBytes: 1e9 } }) };
-  sessionStorage.studio = "cloud"; window.claude = { use: async (n) => ({ sample, db, assets })[n] ?? null };
+  sessionStorage.studio = "cloud"; window.studioFilm = (x) => post("/film", x); window.claude = { use: async (n) => ({ sample, db, assets })[n] ?? null };
   window.studioCloud = async (s) => { await s.plan.ensure(); const job = s.auto.next(); await post("/ready", { on: s.data.settings.auto, offline: s.data.offline, ...(job.kind ? { kind: job.kind, video: job.v?.id } : { why: job.why, at: job.at }) }); const { go } = await post("/go", {}); if (!go) return; const r = await s.auto.run(() => !globalThis.halted && s.data.settings.auto); await post("/over", { why: r?.why ?? "", error: s.work.job.error, at: r?.at, limited: s.work.job.limited }); };
 };
 
@@ -136,9 +139,9 @@ createServer(async (q, r) => {
       if (u === "/shift/theirs") { batch = null; for (const [p, f] of json().pairs) theirs(p, f); return r.end(say({ ok: true })); }
       if (u === "/shift/end") { r.end(say({ ok: true })); await browser?.close().catch(() => {}); return process.exit(0); }
       if (u === "/ready") { ready(json()); return send({}); } if (u === "/go") return send({ go: await started }); if (u === "/over") { const o = json(); finish({ text: story || o.why || o.error || "The shift is over.", ok: !o.error, again: story || o.limited ? undefined : soon(o.at) ?? 0 }); return send({}); }
-      if (u === "/claude") return send(await answer(json()));
+      if (u === "/film") return send(await filmed(json())); if (u === "/claude") return send(await answer(json()));
       if (u === "/up") { const type = q.headers["content-type"], id = `local-${Date.now().toString(36)}${++blobN}`, path = `${work}files/${id}.${type.includes("mp4") ? "mp4" : type.includes("png") ? "png" : type.includes("webp") ? "webp" : "jpg"}`; writeFileSync(path, raw); blobs.set(id, { path, type }); return send({ id }); }
-      if (u === "/db") { const x = json(); if (x.list) return send([...docs].filter(([p, d]) => p.startsWith(`${x.list}/`) && d.data != null).map(([p, d]) => ({ id: p.slice(x.list.length + 1), data: d.data }))); if (x.get) return send({ data: read(x.get) ?? null }); if (x.trash) { if (!blobs.has(x.trash)) trash.add(x.trash); return send({}); } if (x.drop) { if (x.drop !== LOCK) change(x.drop, null); return send({}); } if (x.set === LOCK && read(LOCK)?.by !== ME) return send({}); change(x.set, named(x.data)); return send({}); }
+      if (u === "/db") { const x = json(); if (x.list) return send([...docs].filter(([p, d]) => p.startsWith(`${x.list}/`) && d.data != null).map(([p, d]) => ({ id: p.slice(x.list.length + 1), data: d.data }))); if (x.get) return send({ data: read(x.get) ?? null }); if (x.trash) { if (!blobs.has(x.trash)) trash.add(x.trash); return send({}); } if (x.drop) { if (x.drop !== LOCK) change(x.drop, null); return send({}); } if (x.set === LOCK && read(LOCK)?.by !== ME) return send({}); change(x.set, named(x.data)); const d = docs.get(x.set); if (!batch && x.set !== LOCK && d.live && canon(d.live) === canon(d.data)) dirty.delete(x.set); return send({}); }
     }
     if (u.startsWith("/_blob/")) { const b = blobs.get(u.slice(7)); if (!b) { r.statusCode = 404; return r.end(); } r.setHeader("content-type", b.type); return r.end(readFileSync(b.path)); }
     const f = `${dist}${u === "/" ? "/index.html" : u}`; if (f.includes("..") || !existsSync(f)) { r.statusCode = 404; return r.end(); } r.setHeader("content-type", TYPES[extname(f).slice(1)] ?? "application/octet-stream");

@@ -24,7 +24,7 @@ function breaths(take) {
 export function direct(scenes, take, speed = 1) {
   const x = take && breaths(take), line = x && shape(x.line, speed), k = x ? line.duration / x.line.duration : 1; let start = 0, spoken = 0; const parts = scenes.map((s, i) => {
     const last = i === scenes.length - 1, guess = 0.3 + 0.38 * plain(s.say).split(" ").length, from = line ? x.marks[i] * k : spoken, to = line ? (last ? line.duration : x.marks[i + 1] * k - PAUSE * k) : from + guess, said = wordTimes(s.say, line, from, to);
-    spoken = to + PAUSE; const end = last ? LEAD + to + TAIL : LEAD + (line ? x.marks[i + 1] * k : spoken) - 0.12, p = { ...s, i, start, len: Math.max(1, end - start) }; p.offset = LEAD + from - start; p.beat = s.cue ? cue(s, said, p.offset, p.len) : 1e9; start = end; return p;
+    spoken = to + PAUSE; const end = last ? LEAD + to + TAIL : LEAD + (line ? x.marks[i + 1] * k : spoken) - 0.12, p = { ...s, i, start, len: Math.max(1, end - start) }; p.offset = LEAD + from - start; p.said = said.map((x, n) => ({ w: x.w, from: LEAD + from + x.from, until: LEAD + from + (said[n + 1]?.from ?? to - from) })); p.beat = s.cue ? cue(s, said, p.offset, p.len) : 1e9; start = end; return p;
   }), total = Math.ceil(start * FPS) / FPS, loud = [];
   if (line) { const d = line.getChannelData(0), n = line.sampleRate / FPS; let top = 0; for (let f = 0; f * n < d.length; f++) { let s = 0; const a = Math.floor(f * n), b = Math.min(d.length, Math.floor(a + n)); for (let j = a; j < b; j += 4) s += d[j] ** 2; loud.push(Math.sqrt(s / ((b - a) / 4 || 1))); top = Math.max(top, loud.at(-1)); } for (let f = 0; f < loud.length; f++) loud[f] = Math.min(1, (loud[f] / top) * 1.7); }
   return { parts, line, loud, total };

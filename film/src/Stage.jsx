@@ -1,0 +1,36 @@
+// One 3D shot, filmed through a lens: depth of field, bloom, haze, colour grading, vignette and film grain.
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { ThreeCanvas } from "@remotion/three";
+import { useFrame, useThree } from "@react-three/fiber";
+import * as THREE from "three";
+import { continueRender, delayRender, cancelRender, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
+import { WORLDS } from "./worlds.js";
+
+export const GRADES = { natural: { lift: [0.0, 0.004, 0.012], gain: [1.03, 1, 0.97], sat: 1.06, contrast: 1.06 }, epic: { lift: [-0.004, 0.006, 0.02], gain: [1.08, 1, 0.9], sat: 1.05, contrast: 1.14 }, warm: { lift: [0.012, 0.004, -0.004], gain: [1.09, 1.01, 0.88], sat: 1.05, contrast: 1.08 }, cold: { lift: [-0.006, 0.004, 0.022], gain: [0.94, 1, 1.08], sat: 0.9, contrast: 1.1 }, noir: { lift: [0, 0.002, 0.008], gain: [1.02, 1, 0.96], sat: 0.45, contrast: 1.2 }, archive: { lift: [0.03, 0.022, 0.008], gain: [1.04, 0.98, 0.82], sat: 0.55, contrast: 0.98 } };
+const QUAD = "varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}";
+const pass = (uniforms, f) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms, vertexShader: QUAD, fragmentShader: `varying vec2 u;${f}` })), s = new THREE.Scene(); m.frustumCulled = false; s.add(m); s.u = uniforms; return s; };
+/** A computer without a graphics card draws every pixel itself, so the picture is made a little smaller and the type stays sharp. */
+const QUALITY = { samples: 4 };
+const still = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+function Lens({ world, time, length, grade, dof, exposure, frame, onAnchors }) {
+  const { gl, size } = useThree(), L = useMemo(() => { const w = size.width, h = size.height, o = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter }, main = new THREE.WebGLRenderTarget(w, h, { ...o, samples: QUALITY.samples }); main.depthTexture = new THREE.DepthTexture(w, h, THREE.UnsignedIntType); const half = [4, 4, 16, 16].map((k) => new THREE.WebGLRenderTarget(Math.ceil(w / k), Math.ceil(h / k), o)), v = (x) => ({ value: x }); return { main, half,
+    bright: pass({ a: v(null), cut: v(1) }, "uniform sampler2D a;uniform float cut;void main(){vec3 c=min(texture2D(a,u).rgb,vec3(24.));float l=max(c.r,max(c.g,c.b));gl_FragColor=vec4(c*smoothstep(cut,cut*2.4,l),1.);}"), blur: pass({ a: v(null), d: v(new THREE.Vector2()) }, "uniform sampler2D a;uniform vec2 d;void main(){vec3 c=vec3(0.);float s=0.;for(int i=-6;i<=6;i++){float w=exp(-float(i*i)/14.);c+=texture2D(a,u+d*float(i)).rgb*w;s+=w;}gl_FragColor=vec4(c/s,1.);}"),
+    last: pass({ a: v(null), z: v(null), b: v(null), b2: v(null), near: v(0.1), far: v(100), focus: v(5), dof: v(0), ex: v(1), lift: v(new THREE.Vector3()), gain: v(new THREE.Vector3(1, 1, 1)), sat: v(1), con: v(1), f: v(0), asp: v(9 / 16), px: v(1 / h) }, `uniform sampler2D a,z,b,b2;uniform float near,far,focus,dof,ex,sat,con,f,asp,px;uniform vec3 lift,gain;float D(vec2 q){float n=texture2D(z,q).r*2.-1.;return 2.*near*far/(far+near-n*(far-near));}float r(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}float coc(float d){return clamp(abs(1./focus-1./d)*focus*dof,0.,1.);}
+vec3 aces(vec3 x){return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}
+void main(){vec3 c=texture2D(a,u).rgb;if(dof>0.){float k=coc(D(u));if(k>.02||true){vec3 s=c;float w=1.;float t=r(u*917.)*6.283;for(int i=1;i<=22;i++){float R=sqrt(float(i)/22.),A=float(i)*2.39996+t;vec2 o=vec2(cos(A)/asp,sin(A))*R*.014;float dd=coc(D(u+o));float m=smoothstep(R-.12,R+.04,max(min(dd,k+.05),dd*step(D(u+o),D(u))));s+=min(texture2D(a,u+o).rgb,vec3(9.))*m;w+=m;}c=s/w;}}
+c+=texture2D(b,u).rgb*.32+texture2D(b2,u).rgb*.42;c*=ex;vec2 q=(u-.5)*vec2(.86,1.);c*=1.-dot(q,q)*.95;c=aces(c*.82);c=pow(c,vec3(1./2.2));c=c*gain+lift;float l=dot(c,vec3(.3,.59,.11));c=mix(vec3(l),c,sat);c=(c-.45)*con+.45;c+=(r(u*vec2(1080.,1920.)+f*1.37)-.5)*.032*(1.-.5*l);gl_FragColor=vec4(clamp(c,0.,1.),1.);}`) }; }, [size.width, size.height]);
+  useFrame(() => {
+    world.update(time, length); const { scene, camera } = world; camera.aspect = size.width / size.height; camera.updateProjectionMatrix(); camera.updateMatrixWorld(); gl.toneMapping = THREE.NoToneMapping; gl.shadowMap.enabled = true; gl.shadowMap.type = THREE.PCFShadowMap; const draw = (s, to) => { gl.setRenderTarget(to); gl.render(s, still); };
+    gl.setRenderTarget(L.main); gl.clear(); gl.render(scene, camera); L.bright.u.a.value = L.main.texture; draw(L.bright, L.half[0]); const blur = (from, to, x, y) => { L.blur.u.a.value = from.texture; L.blur.u.d.value.set(x / to.width, y / to.height); draw(L.blur, to); }; blur(L.half[0], L.half[1], 1, 0); blur(L.half[1], L.half[0], 0, 1); blur(L.half[0], L.half[2], 1.2, 0); blur(L.half[2], L.half[3], 0, 1.2); blur(L.half[3], L.half[2], 1.2, 0);
+    const g = GRADES[grade] ?? GRADES.natural, f = L.last.u, look = world.focus ? (typeof world.focus === "function" ? world.focus(time) : world.focus) : null; f.a.value = L.main.texture; f.z.value = L.main.depthTexture; f.b.value = L.half[0].texture; f.b2.value = L.half[2].texture; f.near.value = camera.near; f.far.value = camera.far; f.dof.value = look ? dof : 0; f.focus.value = look ? camera.position.distanceTo(new THREE.Vector3(...(look.toArray?.() ?? look))) : 1; f.ex.value = exposure; f.lift.value.set(...g.lift); f.gain.value.set(...g.gain); f.sat.value = g.sat; f.con.value = g.contrast; f.f.value = frame % 61; f.asp.value = size.width / size.height; draw(L.last, null);
+    if (onAnchors) onAnchors(Object.fromEntries(Object.entries(world.anchors ?? {}).map(([k, p]) => { const v = new THREE.Vector3(...(p.toArray?.() ?? p)).project(camera); return [k, [(v.x + 1) / 2, (1 - v.y) / 2, v.z < 1]]; })));
+  }, 1); return null;
+}
+function World({ spec, ...rest }) {
+  const { gl, advance } = useThree(), [world, set] = useState(null), [wait] = useState(() => delayRender(`Building ${spec.world}`, { timeoutInMilliseconds: 170000 }));
+  useEffect(() => { gl.outputColorSpace = THREE.LinearSRGBColorSpace; WORLDS[spec.world](spec.p ?? {}, { file: staticFile, renderer: gl }).then((w) => { set(w); }).catch((e) => cancelRender(new Error(`SCENE ${spec.id}: ${e.message}`))); }, []);
+  useEffect(() => { if (world) { advance(performance.now()); requestAnimationFrame(() => { advance(performance.now()); continueRender(wait); }); } }, [world]); return world ? <Lens world={world} {...rest} /> : null;
+}
+/** `time` runs from the first visible frame of the shot. */
+export function Stage({ spec, time, length, onAnchors, scale = 1, samples = 4 }) { QUALITY.samples = samples; const { width, height } = useVideoConfig(), frame = useCurrentFrame(); return <div style={{ position: "absolute", left: 0, top: 0, transformOrigin: "0 0", transform: scale === 1 ? undefined : `scale(${1 / scale})` }}><ThreeCanvas width={width * scale} height={height * scale} gl={{ antialias: false, preserveDrawingBuffer: true, powerPreference: "high-performance" }} style={{ width: width * scale, height: height * scale, background: "#000" }}><World spec={spec} time={time} length={length} grade={spec.grade} dof={spec.dof ?? 0.9} exposure={spec.exposure ?? 1} frame={frame} onAnchors={onAnchors} /></ThreeCanvas></div>; }
