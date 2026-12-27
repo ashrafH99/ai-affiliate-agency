@@ -253,6 +253,8 @@ async function autopilot() {
 }
 /** New ideas ordered in a chat start as soon as nobody is typing. */
 addEventListener("ordered", () => { const go2 = () => (chatting.waiting() ? setTimeout(go2, 1500) : autopilot()); setTimeout(go2, 1500); });
+/** The last video fetched stays at hand, so a second press asks at once. */
+const saved = { id: "", blob: null }, ELSEWHERE = "This app cannot save files. Open the studio in Chrome or Safari, or on a computer, sign in to Claude there and press Download again.";
 const act = {
   async pin(d) { const on = chatting.pin(d.id); $("#chat-list").innerHTML = String(chatting.chatList(chatId())); $(`.pn[data-id="${d.id}"]`)?.focus(); await saveSettings(); say(`${TEAM[d.id].name} is ${on ? "pinned to the top" : "no longer pinned"}.`); },
   ideas: (d, f) => { const theme = str(f.get("theme"), 200); clear(); return find(theme); },
@@ -293,9 +295,15 @@ const act = {
   async rewrite(d, f) { const v = video(d); quiet(); const ok = await work.start(`New script for "${v.title}"`, (s) => P.rewrite(v, str(f.get("request"), 600), s)); if (ok) { clear(); await reload(v); say("New script ready. Make the video again when you like it."); } return ok; },
   async published(d, f) { const v = video(d), url = str(f.get("link"), 500); if (url && !/^https:\/\//i.test(url)) return say("The link must start with https://"); Object.assign(v, { published: str(f.get("published"), 10), link: url }); clear(); await put("videos", v); await plan.syncVideo(v); render(true); say("Saved."); },
   async unpublish(d) { const v = video(d); delete v.published; delete v.link; await put("videos", v); await plan.syncVideo(v); render(true); },
-  async download(d) {
-    const v = video(d), box = await files; if (!box) return say("Downloads are not available in this view."); const r = await fetch(film(v)); if (!r.ok) return say("The video file could not be read. Try again.");
-    try { await box.save({ filename: `${v.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "video"}.mp4`, data: await r.blob() }); v.downloaded = Date.now(); await put("videos", v); } catch { say("The download did not finish."); }
+  async download(d, f, el) {
+    const v = video(d), box = await files, label = el?.textContent, sign = (t, on) => { if (el) { el.textContent = t; el.disabled = on; } }; if (!box) return say(ELSEWHERE, 20_000);
+    try {
+      if (saved.id !== (v.asset ?? v.id)) { sign("Getting it ready…", true); const r = await fetch(film(v)).catch(() => null), blob = r?.ok ? await r.blob().catch(() => null) : null; if (!blob?.size) return say("The video file could not be read. Check your connection and try again.", 10_000); Object.assign(saved, { id: v.asset ?? v.id, blob }); }
+      sign("Confirm the download…", true); await box.save({ filename: `${v.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "video"}.mp4`, data: saved.blob });
+    } catch (e) {
+      return say({ declined: "Nothing was saved, because the question was not answered with yes. Press Download again and allow it.", rate_limited: "A download question is still open, or there were several just now. Wait a minute and press Download again." }[e?.code] ?? (["host_unavailable", "unavailable", "not_granted", "capability_disabled", "too_large"].includes(e?.code) ? ELSEWHERE : `The download did not finish (${e?.code ?? "unknown reason"}). Press Download again.`), 20_000);
+    } finally { sign(label, false); }
+    say("Saved. Look in your downloads or photos."); v.downloaded = Date.now(); put("videos", v).catch(() => {});
   },
   async "bin-back"(d) { const v = await bin.restore(d.id); go(v.stage === "idea" ? "#ideas" : v.kind === "facts" ? `#video-${v.id}` : "#videos-earlier"); render(true); say("It is back."); },
   async "bin-erase"(d, f, el) { if (el.dataset.sure !== "1") { el.dataset.sure = "1"; el.textContent = "Press again to erase for good"; return; } await bin.erase(d.id); render(true); say("Erased."); },

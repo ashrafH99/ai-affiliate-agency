@@ -8,7 +8,7 @@ export const h = (parts, ...values) => new Safe(parts.reduce((a, p, i) => a + p 
 export const link = (url, text, cls = "text-brand hover:underline") => (/^https?:\/\//i.test(url ?? "") ? h`<a href="${url}" target="_blank" rel="noreferrer" class="${cls}">${text}</a>` : h`${text}`);
 
 let toastTimer;
-export const say = (m) => { const t = $("#toast"); t.textContent = m; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), 5000); };
+export const say = (m, ms = 5000) => { const t = $("#toast"); t.textContent = m; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), ms); };
 
 export const TEAM = {
   researcher: { name: "Aina", job: "Researcher", dept: "Research & Intelligence", color: "#b4480f",
