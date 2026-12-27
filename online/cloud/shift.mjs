@@ -74,7 +74,7 @@ async function next() {
     const step = read(LOCK)?.step ?? "", due = Date.now() - last > GAP && step !== said;
     if (batch || over || (dirty.size && due) || Date.now() - last > BEAT || [...dirty.keys()].some((p) => p === LOCK && !docs.get(p).version)) {
       if (!batch) { if (over) { if (!over.closed) { over.closed = true; change("settings/cloud", { id: "cloud", at: Date.now(), text: over.text, ok: over.ok }); if (trash.size) change("settings/trash", { id: "trash", ids: [...new Set([...(read("settings/trash")?.ids ?? []), ...trash])] }); if (read(LOCK)?.by === ME) change(LOCK, null); } } else change(LOCK, lockNow()); }
-      const b = writes(); if (b) { said = step; return shown(b); } if (over) return { do: "stop", text: over.text };
+      const b = writes(); if (b) { said = step; return shown(b); } if (over) return { do: "stop", text: over.text, ...(over.again != null && !halt && { again: over.again }) };
     }
     await wait(1500);
   }
@@ -106,7 +106,7 @@ const stand = () => {
   const db = { collection: (c) => col(c), doc: (path) => ({ get: async () => { const { data } = await post("/db", { get: path }); return { exists: data != null, data: () => fz(data) }; }, set: (data) => post("/db", { set: path, data }), delete: () => post("/db", { drop: path }) }) };
   const assets = { upload: async (b) => { const { id } = await (await fetch("/up", { method: "POST", headers: { "content-type": b.type }, body: b })).json(); return { id, url: `/_blob/${id}`, sizeBytes: b.size }; }, delete: (id) => post("/db", { trash: id }), list: async () => ({ usage: { bytes: 0, maxBytes: 1e9 } }) };
   sessionStorage.studio = "cloud"; window.claude = { use: async (n) => ({ sample, db, assets })[n] ?? null };
-  window.studioCloud = async (s) => { await s.plan.ensure(); const job = s.auto.next(); await post("/ready", { on: s.data.settings.auto, offline: s.data.offline, ...(job.kind ? { kind: job.kind, video: job.v?.id } : { why: job.why }) }); const { go } = await post("/go", {}); if (!go) return; const r = await s.auto.run(() => !globalThis.halted && s.data.settings.auto); await post("/over", { why: r?.why ?? "", error: s.work.job.error }); };
+  window.studioCloud = async (s) => { await s.plan.ensure(); const job = s.auto.next(); await post("/ready", { on: s.data.settings.auto, offline: s.data.offline, ...(job.kind ? { kind: job.kind, video: job.v?.id } : { why: job.why, at: job.at }) }); const { go } = await post("/go", {}); if (!go) return; const r = await s.auto.run(() => !globalThis.halted && s.data.settings.auto); await post("/over", { why: r?.why ?? "", error: s.work.job.error, at: r?.at, limited: s.work.job.limited }); };
 };
 
 let ready, go, readyNow = new Promise((r) => (ready = r)), started = new Promise((r) => (go = r));
@@ -116,11 +116,13 @@ async function start(files) {
   // A finished file that only existed on an earlier computer is rendered again from what was saved.
   const { chromium } = createRequire(import.meta.url)("playwright"); browser = await chromium.launch(); page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage(); page.on("pageerror", (e) => note(`page: ${e.stack ?? e.message}`)); page.on("console", (m) => m.type() === "error" && note(`page: ${m.text()}`)); page.on("crash", () => finish({ text: "The browser stopped. The next shift goes on from the last saved step.", ok: false }));
   await page.addInitScript(stand); if (process.env.SHIFT_FAKE) await page.addInitScript({ path: process.env.SHIFT_FAKE }); await page.goto(`http://127.0.0.1:${PORT}/`); const r = await Promise.race([readyNow, wait(60_000)]); if (!r) return quit("The studio did not open."); note(`next: ${JSON.stringify(r)}`);
-  if (r.offline) return quit("The saved work could not be read."); if (!r.on) return quit("The team is switched off in Settings."); if (!r.kind) return quit(r.why, true);
+  if (r.offline) return quit("The saved work could not be read."); if (!r.on) return quit("The team is switched off in Settings."); if (!r.kind) return quit(r.why, true, soon(r.at));
   const v = read(`videos/${r.video}`); change(LOCK, { ...lockNow(), title: v?.title ?? "Choosing the next video", job: r.video ?? "", step: "Starting" }); last = Date.now();
-  return { do: "write", first: true, needArt: Boolean(v?.script), ...shown(writes()) };
+  return { do: "write", first: true, needArt: Boolean(v?.script) || [...docs].some(([p, d]) => p.startsWith("videos/") && d.data?.stage === "approved" && d.data.script), ...shown(writes()) };
 }
-const finish = (o) => { over ??= o; note(`over: ${o.text}`); }, quit = (text, ok = false) => { over = { text, ok }; if (!text.startsWith("The team is already") && !text.startsWith("Another")) return next(); return { do: "stop", text }; };
+/** Minutes until something is tried again, when that is worth waiting for. */
+const soon = (at) => (at && at - Date.now() < 20 * 60_000 ? Math.max(1, Math.ceil((at - Date.now()) / 60_000)) : undefined);
+const finish = (o) => { over ??= o; note(`over: ${o.text}`); }, quit = (text, ok = false, again) => { over = { text, ok, again }; if (!text.startsWith("The team is already") && !text.startsWith("Another")) return next(); return { do: "stop", text }; };
 
 createServer(async (q, r) => {
   const u = new URL(q.url, "http://x").pathname, parts = []; for await (const c of q) parts.push(c); const raw = Buffer.concat(parts), json = () => JSON.parse(raw.toString() || "{}"), send = (o) => { r.setHeader("content-type", "application/json"); r.end(JSON.stringify(o)); };
@@ -133,7 +135,7 @@ createServer(async (q, r) => {
       if (u === "/shift/uploaded") { for (const [a, b] of json().pairs) { const id = a.replace(/\.\w+$/, ""); if (!blobs.has(id)) return r.end(say({ error: `There is no file ${a}.` })); ids.set(id, b); blobs.set(b, blobs.get(id)); } for (const [p, d] of docs) if (d.data && /"local-/.test(JSON.stringify(d.data))) change(p, named(d.data)); return r.end(say({ ok: true })); }
       if (u === "/shift/theirs") { batch = null; for (const [p, f] of json().pairs) theirs(p, f); return r.end(say({ ok: true })); }
       if (u === "/shift/end") { r.end(say({ ok: true })); await browser?.close().catch(() => {}); return process.exit(0); }
-      if (u === "/ready") { ready(json()); return send({}); } if (u === "/go") return send({ go: await started }); if (u === "/over") { const o = json(); finish({ text: story || o.why || o.error || "The shift is over.", ok: !o.error }); return send({}); }
+      if (u === "/ready") { ready(json()); return send({}); } if (u === "/go") return send({ go: await started }); if (u === "/over") { const o = json(); finish({ text: story || o.why || o.error || "The shift is over.", ok: !o.error, again: story || o.limited ? undefined : soon(o.at) ?? 0 }); return send({}); }
       if (u === "/claude") return send(await answer(json()));
       if (u === "/up") { const type = q.headers["content-type"], id = `local-${Date.now().toString(36)}${++blobN}`, path = `${work}files/${id}.${type.includes("mp4") ? "mp4" : type.includes("png") ? "png" : type.includes("webp") ? "webp" : "jpg"}`; writeFileSync(path, raw); blobs.set(id, { path, type }); return send({ id }); }
       if (u === "/db") { const x = json(); if (x.list) return send([...docs].filter(([p, d]) => p.startsWith(`${x.list}/`) && d.data != null).map(([p, d]) => ({ id: p.slice(x.list.length + 1), data: d.data }))); if (x.get) return send({ data: read(x.get) ?? null }); if (x.trash) { if (!blobs.has(x.trash)) trash.add(x.trash); return send({}); } if (x.drop) { if (x.drop !== LOCK) change(x.drop, null); return send({}); } if (x.set === LOCK && read(LOCK)?.by !== ME) return send({}); change(x.set, named(x.data)); return send({}); }

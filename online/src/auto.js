@@ -1,28 +1,30 @@
-// The team running itself: planning, proposing, producing and correcting. The page runs this while it is open, and the cloud computer runs the same code on a schedule.
+// The team running itself: planning, proposing, producing and correcting. The page runs this while it is open, and the cloud computer runs the same code day and night.
 import { data, put, today } from "./core.js";
-import { completed, ideas, madeToday, planSlot, produce, queue, ready, toApprove } from "./facts.js";
+import { completed, ideas, planSlot, produce, queue } from "./facts.js";
 import { decide, deliver, findIdeas, present } from "./ideas.js";
-import { doTask, during, ensure, nextOwn, planning, proposals, routine, syncVideo } from "./plan.js";
+import { doTask, during, ensure, fromCeo, full, ownLine, planning, plus, proposals, routine, syncVideo } from "./plan.js";
 import { agree } from "./team.js";
 import * as work from "./work.js";
 
-/** The team stops making new videos while this many finished ones wait for the CEO, so nothing is made for the drawer. */
-export const FULL = 5;
-/** The next piece of work, or why there is none. Something already started always goes first. */
+export const GROUPS = { 1: "You asked for it", 2: "Urgent or already begun", 3: "You approved it", 4: "Research and proposals", 5: "Preparation" };
+/** Everything there is to do, in the order the team takes it. The Live page shows this same list, and `next` takes the first item that is ready. */
+export function line() {
+  const out = [], add = (p, job, name, x = {}) => out.push({ p, job, name, who: "", href: "", why: "", at: 0, ...x }), soon = plus(today(), 1), stop = full();
+  if (data.want?.n > 0) add(1, { kind: "want" }, `Find the ${data.want.n} ideas you asked for`, { who: "researcher", href: "#schedule-ideas", why: (data.want.tries ?? 0) >= 3 ? "It did not work three times. Ask again in the chat, with another theme." : "" });
+  for (const v of queue()) add(v.fixing ? 1 : v.started || (v.slot ?? v.target ?? "9") <= soon ? 2 : 3, { kind: "make", v }, v.title, { v, href: `#video-${v.id}`, why: v.waits ? "Waiting for your choice of voice." : v.paused ? "You stopped it. Press Carry on when the team may go on." : v.retry > Date.now() ? v.failed || "It is tried again soon." : stop && !v.started ? "Five finished videos wait for you first." : "", at: v.retry > Date.now() ? v.retry : 0 });
+  if (ideas().some((v) => !v.talked && !v.proposal)) add(4, { kind: "agree" }, "Talk over the new ideas and choose what to propose", { who: "analyst", href: "#ideas" });
+  const talk = routine("talk"), look = routine("ideas"); if (look) add(4, { kind: "find", id: look.id }, look.name, { who: look.to, href: `#task-${look.id}` });
+  if (talk) add(5, { kind: "plan", id: talk.id }, talk.name, { who: talk.to, href: `#task-${talk.id}` });
+  for (const t of ownLine()) add(fromCeo(t) ? 1 : 5, { kind: "task", t }, t.name, { who: t.to, href: `#task-${t.id}` });
+  return out.map((x, i) => [x, i]).sort((a, b) => a[0].p - b[0].p || a[1] - b[1]).map(([x]) => x);
+}
+/** The next piece of work, or why there is none. Nothing waits for an hour or a day. */
 export function next() {
-  const line = queue(), going = line.find((x) => ready(x) && x.started); if (going) return { kind: "make", v: going };
-  const talk = routine("talk"); if (talk) return { kind: "plan", id: talk.id };
-  if (ideas().some((v) => !v.talked && !v.proposal)) return { kind: "agree" };
-  if (data.want?.n > 0 && (data.want.tries ?? 0) < 3) return { kind: "want" };
-  const full = toApprove().length >= FULL, fresh = !madeToday() && !full && line.find((x) => ready(x) && !x.started && (x.make ?? "") <= today()); if (fresh) return { kind: "make", v: fresh };
-  const look = routine("ideas"); if (look) return { kind: "find", id: look.id };
-  const own = nextOwn(); if (own) return { kind: "task", t: own };
-  if (line.some((x) => x.waits)) return { kind: "", why: "A video waits for your choice of voice." };
-  const later = line.filter((x) => x.retry > Date.now()).sort((a, b) => a.retry - b.retry)[0]; if (later) return { kind: "", why: `"${later.title}" is taken up again later.`, at: later.retry };
-  if (full) return { kind: "", why: `${FULL} finished videos wait for you, so the team is not making more.` };
-  if (line.some((x) => x.paused)) return { kind: "", why: "You stopped a video. Press Carry on when the team may go on with it." };
-  if (!line.length && proposals().length && !madeToday()) return { kind: "", why: `${proposals().length === 1 ? "One idea waits" : `${proposals().length} ideas wait`} for your decision. The team makes a video as soon as you approve one.` };
-  return { kind: "", why: madeToday() ? "Today's video is finished. The next one starts tomorrow." : "Everything planned for now is done." };
+  const all = line(), go = all.find((x) => !x.why); if (go) return go.job;
+  const later = all.filter((x) => x.at).sort((a, b) => a.at - b.at)[0]; if (later) return { kind: "", why: `"${later.name}" is tried again shortly.`, at: later.at };
+  const held = all[0]; if (held) return { kind: "", why: `"${held.name}": ${held.why}` };
+  const n = proposals().length; if (n) return { kind: "", why: `Every approved video is made. ${n === 1 ? "One idea waits" : `${n} ideas wait`} for your decision, and the team starts the moment you approve one.` };
+  return { kind: "", why: "Everything is done for now. The team looks for new work every hour." };
 }
 const jobs = {
   plan: ({ id }) => work.start("Team planning meeting", (s) => during(id, () => planning(s)), id),
@@ -42,9 +44,11 @@ let on = false;
 export async function run(may = () => true) {
   if (on) return; on = true;
   try {
-    let failed = 0; for (let n = 0; n < 16 && may(); n++) {
+    let bad = 0; for (let n = 0; n < 200 && may(); n++) {
       if (work.job.busy || (await work.look())) return; for (const v of completed().filter((x) => x.qc?.approved && !x.published && !x.stale && !x.ok && !(x.slot >= today()))) { await planSlot(v); await put("videos", v); await syncVideo(v); }
-      await ensure(); const j = next(); if (!j.kind) return j; if (!(await jobs[j.kind](j)) && ++failed > 1) return; if (work.stopped()) return;
+      await ensure(); const j = next(); if (!j.kind) return j; const ok = await jobs[j.kind](j); if (work.stopped()) return;
+      if (work.job.limited) return { kind: "", why: `${work.job.error} The team tries again by itself.`, at: Date.now() + 10 * 60_000 };
+      bad = ok ? 0 : bad + 1; if (bad > 3) return { kind: "", why: `Several things went wrong in a row, so the team takes a short break. Last: ${work.job.error}`, at: Date.now() + 15 * 60_000 };
     }
   } finally { on = false; }
 }

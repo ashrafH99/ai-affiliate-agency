@@ -21,11 +21,10 @@ export const facts = () => [...data.videos.values()].filter(isFacts).sort((a, b)
 export const ownVideos = () => [...data.videos.values()].filter((v) => v.kind === "mine").sort((a, b) => b.created - a.created);
 export const earlierVideos = () => [...data.videos.values()].filter((v) => !isFacts(v) && v.kind !== "mine").sort((a, b) => b.created - a.created);
 export const ideas = () => facts().filter((v) => v.stage === "idea").sort((a, b) => a.order - b.order);
-/** Approved and not finished. The first one is the next to be made. */
-export const queue = () => facts().filter((v) => v.stage === "approved").sort((a, b) => (b.started ? 1 : 0) - (a.started ? 1 : 0) || a.approved - b.approved);
+/** Approved and not finished, in the order they are made: what the CEO sent back, what is already begun, then what goes out first. */
+export const queue = () => facts().filter((v) => v.stage === "approved").sort((a, b) => (b.fixing ? 1 : 0) - (a.fixing ? 1 : 0) || (b.started ? 1 : 0) - (a.started ? 1 : 0) || String(a.target ?? "").localeCompare(String(b.target ?? "")) || a.approved - b.approved);
 export const completed = () => facts().filter((v) => v.stage === "completed");
 const dayOf = (t) => new Date(t).toLocaleDateString("en-CA", { timeZone: "Asia/Kuala_Lumpur" });
-export const madeToday = () => completed().find((v) => dayOf(v.finished) === today());
 /** How far a video has come, counted in stages. A stage counts only when all before it are done. */
 /** What Farah confirmed on the storyboard. Any later change to the words on screen, the script or a picture needs a new yes. */
 const boardKey = (v) => { let n = 2166136261; for (const c of JSON.stringify([v.script?.scenes.map(({ sent, redrawn, doubt, ...s }) => s), v.look, v.drawn])) n = Math.imul(n ^ c.charCodeAt(0), 16777619); return (n >>> 0).toString(36); };
@@ -280,7 +279,7 @@ export function endCard(v) {
 
 /* Production */
 /** When a stopped video is taken up again without anybody pressing a button. */
-const LATER = [10, 30, 120, 360, 720];
+const LATER = [5, 15, 30, 60, 120];
 export const ready = (v) => !v.paused && !v.waits && !(v.retry > Date.now());
 /** Makes an agreed video and keeps improving it until Farah approves it. Every finished step is saved, so it always carries on where it stopped. */
 export async function produce(v, signal) {
@@ -295,20 +294,25 @@ export async function produce(v, signal) {
       if (round >= ROUNDS || today >= DAILY) { v.held = true; v.retry = today >= DAILY ? Math.min(...v.checks) + 864e5 : Date.now() + 60 * 60_000; throw new Problem(`Farah has checked it ${v.checked} times and it is still not good enough: ${v.qc.message} The team takes a break, so this one video does not use up your Claude plan, and goes on by itself later.`); }
       await correct(v, signal, keep);
     }
-    v.stage = "completed"; v.finished ??= Date.now(); delete v.tries; await planSlot(v); v.replies = (v.replies ?? 0) + counted() - before; await keep(); return v;
+    v.stage = "completed"; v.finished ??= Date.now(); delete v.tries; await postTime(v, signal); await planSlot(v); v.replies = (v.replies ?? 0) + counted() - before; await keep(); return v;
   } catch (e) {
     v.replies = (v.replies ?? 0) + counted() - before; if (e?.code === "cancelled") { if (signal?.reason === "elsewhere") throw e; v.paused = true; const k = doing(v); if (k) mark(v, k, "stopped"); }
-    else { v.failed = explain(e); const k = doing(v); if (k) mark(v, k, "failed", v.failed); if (!v.held) { v.tries = (v.tries ?? 0) + 1; v.retry = Date.now() + LATER[Math.min(v.tries, LATER.length) - 1] * 60_000; } }
+    else { v.failed = explain(e); const k = doing(v); if (k) mark(v, k, "failed", v.failed); if (e?.code === "rate_limited") v.retry = Date.now() + 10 * 60_000; else if (!v.held) { v.tries = (v.tries ?? 0) + 1; v.retry = Date.now() + LATER[Math.min(v.tries, LATER.length) - 1] * 60_000; } }
     await put("videos", v).then(() => syncVideo(v)).catch(() => {}); throw e;
   }
 }
 
 /* The publishing calendar */
 const clock = (t) => new Date(t).toLocaleTimeString("en-GB", { timeZone: "Asia/Kuala_Lumpur", hour: "2-digit", minute: "2-digit" });
-/** One video a day, on the first free day. Everything approved by Farah gets a place by itself, and never two. */
+/** Mei Ling recommends the hour for this one video. Without an answer it is the usual hour from Settings. */
+async function postTime(v, signal) {
+  if (v.post) return; step("Mei Ling is choosing the best time to post"); const usual = data.settings.postAt || "19:00", near = completed().filter((x) => x !== v && x.slot && !x.published).map((x) => `"${x.title}" on ${x.slot} at ${x.slotAt}`).join(", ");
+  try { const r = await twice(() => ask("analyst", `Recommend at what time of day the CEO should post this finished video on TikTok, Instagram and YouTube: "${v.title}". ${v.about} Audience: ${v.audience}. Planned day: ${v.target}. The CEO posts by hand from Malaysia, and usually at ${usual}. Already planned: ${near || "nothing"}.\nThink about when this audience is awake and free, what day of the week it is, and whether the topic suits a lunch break, an evening or bedtime. We have no view figures, so this is an estimate and you say so honestly.\nReturn only JSON: {"time":"HH:MM in Malaysian time, between 07:00 and 23:00","why":"one short sentence"}`, signal)); if (/^(0[7-9]|1\d|2[0-3]):[0-5]\d$/.test(r?.time ?? "")) v.post = { at: r.time, why: str(r.why, 300) }; } catch (e) { if (e?.code === "cancelled") throw e; }
+}
+/** One day for each video, the first free one. Everything approved by Farah gets a place by itself, and never two. */
 export async function planSlot(v) {
-  if (v.published || (v.slot && (v.ok || v.slot >= today()))) return; const again = v.slot, at = data.settings.postAt || "19:00", first = clock(Date.now()) > at ? new Date(Date.parse(`${today()}T00:00:00Z`) + 864e5).toISOString().slice(0, 10) : today(), day = freeDay(v.target >= first ? v.target : first, v);
-  v.slot = day; v.target = day; v.slotAt = at; mark(v, "slot", "doing"); mark(v, "slot", "done"); if (!again) await tell(v, "analyst", "", `"${v.title}" is on the calendar for ${day} at ${at}. Now it only needs the CEO's yes.`); log("analyst", `${again ? "Moved" : "Scheduled"} "${v.title}" ${again ? "to" : "for"} ${day}, ${at}`, true, { kind: "slot", target: `video-${v.id}` });
+  if (v.published || (v.slot && (v.ok || v.slot >= today()))) return; const again = v.slot, at = v.post?.at ?? (data.settings.postAt || "19:00"), first = clock(Date.now()) > at ? new Date(Date.parse(`${today()}T00:00:00Z`) + 864e5).toISOString().slice(0, 10) : today(), day = freeDay(v.target >= first ? v.target : first, v);
+  v.slot = day; v.target = day; v.slotAt = at; mark(v, "slot", "doing"); mark(v, "slot", "done"); if (!again) await tell(v, "analyst", "", `I would post "${v.title}" on ${day} at ${at}. Now it only needs the CEO's yes.`); log("analyst", `${again ? "Moved" : "Scheduled"} "${v.title}" ${again ? "to" : "for"} ${day}, ${at}`, true, { kind: "slot", target: `video-${v.id}` });
 }
 /** Finished, approved by Farah, and waiting for the CEO. */
 export const toApprove = () => completed().filter((v) => v.qc?.approved && !v.ok && !v.published && !v.stale);
@@ -377,8 +381,8 @@ const ideaLine = (v) => `"${v.title}" (hook: ${v.hook} Facts: ${v.points.join(";
 /** What the team knows about the company, for the chats. `about` is the video a group was opened for. */
 export const companyFile = (chat = "group", about = "") => {
   const talk = chat === "group" || chat.startsWith("g-"), agreed = [...data.decisions.values()].filter((d) => d.at >= data.settings.since && (d.chat === chat || d.chat === "group" || String(d.chat).startsWith("g-"))).sort((a, b) => b.at - a.at).slice(0, 8), done = completed(), S = data.settings, topic = data.videos.get(about), now = [...facts()].filter((v) => list(v.notes).length).sort((a, b) => b.notes.at(-1).at - a.notes.at(-1).at)[0];
-  return `Today: ${today()}. Target: one finished video a day. Today's video: ${madeToday() ? `finished, "${madeToday().title}"` : "not made yet"}.
-How we work: the team runs by itself, also in the background while the CEO is away. Aina brings five ideas, Mei Ling reviews them, the team talks and proposes the best to the CEO, and once the CEO approves one it gets its days on the schedule, Sofea writes, Danial directs, Kavin records and makes the video, Farah approves it or sends it back, and then the team discusses her notes and corrects it until she approves. Approved videos get a day on the publishing calendar. The CEO decides on the proposals, gives the final yes and posts them. Every morning the team holds a planning meeting and plans its own tasks.
+  return `Today: ${today()}. The team works around the clock and makes every approved video as soon as it can. The schedule only says when the CEO should post. Finished today: ${completed().filter((v) => dayOf(v.finished) === today()).map((v) => `"${v.title}"`).join(", ") || "none yet"}.
+How we work: the team runs by itself, also in the background while the CEO is away. Aina brings five ideas, Mei Ling reviews them, the team talks and proposes the best to the CEO, and once the CEO approves one production starts at once: Sofea writes, Danial directs, Kavin records and makes the video, Farah approves it or sends it back, and then the team discusses her notes and corrects it until she approves. Mei Ling recommends a day and a time to post each video. The CEO decides on the proposals, gives the final yes and posts them. When no video waits, they look for new ideas, hold a planning meeting once a day and do their own tasks. Nothing waits for a set hour.
 On the calendar: ${completed().filter((v) => v.slot && !v.published).map((v) => `"${v.title}" on ${v.slot} at ${v.slotAt}, ${v.ok ? "approved by the CEO" : "waiting for the CEO's final yes"}`).join("; ") || "nothing yet"}.
 In progress: ${job.busy ? `${job.title}, ${job.step}` : other.title ? `${other.title}, ${other.step || "working"} (${other.cloud ? "in the background" : "in another window"})` : "nothing is running"}.
 ${topic ? `THIS GROUP WAS OPENED TO DISCUSS: ${ideaLine(topic)} Status: ${topic.stage === "idea" ? "waiting to be chosen" : topic.stage}.\n` : ""}${data.want?.n > 0 ? `ORDERED by the CEO and still to be found by Aina: ${data.want.n} more ideas${data.want.theme ? ` about ${data.want.theme}` : ""}.\n` : ""}Ideas not chosen yet: ${ideas().map(ideaLine).join(" / ") || "none"}.

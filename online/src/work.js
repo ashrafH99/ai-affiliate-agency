@@ -1,7 +1,7 @@
 // Running work, one job at a time, and asking Claude.
 import { Problem, canSearch, claude, data, explain, list, log, refresh, role, store } from "./core.js";
 
-export const job = { busy: false, id: "", title: "", step: "", progress: null, error: "", stop: null };
+export const job = { busy: false, id: "", title: "", step: "", progress: null, error: "", limited: false, stop: null };
 let changed = () => {};
 export const onChange = (f) => (changed = f);
 export const notify = () => changed();
@@ -36,9 +36,9 @@ export const stopped = () => halted;
 /** A failure is shown, never hidden, and finished steps stay saved. */
 export async function start(title, work, id = "") {
   if (job.busy) throw new Problem("The team is already working. Wait for it to finish, or press Stop.");
-  const ctl = new AbortController(); halted = false; Object.assign(job, { busy: true, id, title, step: "Starting", progress: null, error: "", stop: () => { halted = true; ctl.abort("stop"); } }); changed();
-  let done; try { done = await claim(title, id, () => ctl.abort("elsewhere")); if (id) await refresh(id); await work(ctl.signal); return true; } catch (e) { job.error = explain(e); if (e?.code !== "cancelled" && !e?.elsewhere) log("content", `${title}: ${job.error}`, false, { kind: "error" }); return false; }
-  finally { await done?.(); Object.assign(job, { busy: false, id: "", step: "", progress: null, stop: null }); changed(); }
+  const ctl = new AbortController(); halted = false; Object.assign(job, { busy: true, id, title, step: "Starting", progress: null, error: "", limited: false, stop: () => { halted = true; ctl.abort("stop"); } }); changed();
+  let done; try { done = await claim(title, id, () => ctl.abort("elsewhere")); if (id) await refresh(id); await work(ctl.signal); return true; } catch (e) { job.error = explain(e); job.limited = e?.code === "rate_limited"; if (e?.code !== "cancelled" && !e?.elsewhere) log("content", `${title}: ${job.error}`, false, { kind: "error" }); return false; }
+  finally { await done?.(); Object.assign(job, { busy: false, id: "", step: "", progress: null, stop: null }); changed(); if (!cloud && !halted) setTimeout(() => free(), 1500); }
 }
 let replies = 0; export const counted = () => replies;
 /** What the CEO wants every time: the rules in Settings, and what they told this person privately. */

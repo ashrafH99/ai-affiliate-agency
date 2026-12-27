@@ -98,3 +98,5 @@ main.chatting { max-width: none; padding: 0; flex: 1; min-height: 0; } div:has(>
 .pg { width: 100%; height: 6px; margin-top: auto; border-radius: 9px; background: #30383e; overflow: hidden; } .pg i { display: block; height: 100%; background: var(--lime); } .t-late .pg i { background: #ff9d95; }
 .free > .kind { color: #a5afb4; border-style: dashed; } .free .pic { background: none; border-style: dashed; } .free .pic b { color: #a5afb4; }
 @media (max-width: 699px) { .bd0 { padding: 16px 12px; margin-inline: -4px; } .bd0 header p { order: 3; } .bw { grid-template-columns: repeat(7, 132px); } }
+
+.lv { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 12px; } .lv li { display: flex; gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); } .lv li.on { border-color: var(--info); box-shadow: inset 3px 0 0 var(--info); } .lv small { margin-left: 6px; font-weight: 600; }
