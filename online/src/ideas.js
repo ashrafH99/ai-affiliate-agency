@@ -60,7 +60,7 @@ export async function deliver(signal) {
 }
 /** `by` says why the team chose it. Without it, the CEO decided. */
 export async function decide(v, yes, by) {
-  if (v.stage !== "idea") throw new Problem("This idea has already been decided."); v.stage = yes ? "approved" : "rejected"; v.decided = Date.now(); if (yes) { v.approved = Date.now(); reserve(v); v.voice = fitting(data.settings.voice); v.delivery = v.format ? "documentary" : data.settings.delivery; if (by) Object.assign(v, { why2: by.why, better: by.better }); v.steps = { ...v.steps, idea: { status: "done", at: v.created }, agreed: { status: "done", at: Date.now(), from: Date.now() } }; } await put("videos", v); await syncVideo(v); if (yes) log("analyst", `Planned "${v.title}": made on ${v.make}, out on ${v.target}`, true, { kind: "slot", target: `video-${v.id}` }); if (!by) log("analyst", `The CEO ${yes ? "chose" : "rejected"} "${v.title}"`);
+  if (v.stage !== "idea") throw new Problem("This idea has already been decided."); v.stage = yes ? "approved" : "rejected"; v.decided = Date.now(); if (yes) { v.approved = Date.now(); reserve(v); v.voice = fitting(data.settings.voice); v.delivery = data.settings.delivery; if (by) Object.assign(v, { why2: by.why, better: by.better }); v.steps = { ...v.steps, idea: { status: "done", at: v.created }, agreed: { status: "done", at: Date.now(), from: Date.now() } }; } await put("videos", v); await syncVideo(v); if (yes) log("analyst", `Planned "${v.title}": made on ${v.make}, out on ${v.target}`, true, { kind: "slot", target: `video-${v.id}` }); if (!by) log("analyst", `The CEO ${yes ? "chose" : "rejected"} "${v.title}"`);
 }
 /** The team puts its best ideas before the CEO, each with a day it could go out. */
 export async function present(picks, talked) {
