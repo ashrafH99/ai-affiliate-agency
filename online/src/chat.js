@@ -4,6 +4,7 @@ import { Problem, TEAM, canSearch, claude, LEFT, data, explain, h, link, list, l
 import { deskFile, findVideo, tools, watch } from "./desk.js";
 import { companyFile } from "./facts.js";
 import { order as orderIdeas } from "./ideas.js";
+import { other } from "./work.js";
 
 export const live = new Map(); // chat id -> { typing, error }
 /** The whole-team group, or one the CEO made. Everything else is a private chat. */
@@ -203,7 +204,8 @@ export function feed(id) {
 }
 export const chatPage = (id) => h`<div class="wa ${id ? "open" : ""}"><aside class="wl"><h1>Chats</h1><div id="chat-list">${chatList(id || "group")}</div></aside><section class="wt"><header><a href="#room" class="bk" aria-label="All chats">‹</a>${avatar(id || "group")}<div><b>${title(id || "group")}</b><small>${isGroup(id || "group") ? members(id || "group").map((x) => TEAM[x].name).join(", ") + ", You" : `${person(id).job}. Private chat`}</small></div><span class="ge">${LEFT[id] ? "" : h`<button class="btn-line" data-act="conclude" data-id="${id || "group"}">Decisions</button>`}${id?.startsWith("g-") ? h`<a class="btn-line" href="#group-${id}">Edit</a>` : ""}</span></header><ul id="feed" aria-live="polite">${feed(id || "group")}</ul>${LEFT[id] ? h`<p class="gone">${person(id).name} has left the team. You can still read this chat.</p>` : h`<form data-act="chat-send" data-id="${id || "group"}"><div id="draft">${draftView(id || "group")}</div><label class="at" title="Attach pictures">${CLIP}<span class="sr-only">Attach pictures</span><input type="file" id="pics" class="sr-only" accept="image/*" multiple data-act="attach" data-id="${id || "group"}"></label><label class="sr-only" for="msg-${id || "group"}">Message</label><textarea id="msg-${id || "group"}" name="text" rows="1" maxlength="4000" placeholder="Message"></textarea><button class="btn-main">Send</button></form>`}</section></div>`;
 export const meetingPage = (m) => h`<p class="mb-4"><a href="#room" class="btn-line">Back to chats</a></p><h1 class="mb-4 text-3xl font-bold">${m.title}</h1><ul class="feed-old">${m.messages.map((x) => h`<li class="py-3 text-sm"><p class="font-semibold">${x.a === "ceo" ? "You" : person(x.a).name}</p><p class="whitespace-pre-line">${x.t}</p></li>`)}</ul>`;
-export const markRead = (id) => { const c = chat(id); if (unread(c)) { c.read = Date.now(); put("chats", trim(c), join).catch(() => {}); } };
+/** While another place works for the studio, a read mark is only kept here. Stored, it would collide with everything the team saves. */
+export const markRead = (id) => { const c = chat(id); if (unread(c)) { c.read = Date.now(); if (!other.id) put("chats", trim(c), join).catch(() => {}); } };
 /** Makes a group, or changes one. The messages stay when people join or leave. */
 export async function saveGroup(id, name, people) {
   const ids = [...new Set(people)].filter((p) => TEAM[p]), c = id ? chat(id) : { id: `g-${crypto.randomUUID()}`, messages: [], at: Date.now(), read: Date.now() };
