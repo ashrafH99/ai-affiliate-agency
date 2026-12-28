@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { makeCancelSignal } from "@remotion/renderer";
 import sharp from "sharp";
 import { credit, find } from "./models.mjs";
+import { place } from "./geo.mjs";
 import { close, prepare, stills, video } from "./render.mjs";
 
 const run = promisify(execFile), here = new URL(".", import.meta.url).pathname, FPS = 30, JOIN = { cut: 0, dissolve: 0.6, dip: 0.7, push: 0.45, zoom: 0.5, blur: 0.5 }, SIZE = 29e6;
@@ -25,6 +26,8 @@ export function service(work) {
     find: ({ queries, n = 12 }) => ({ found: queries.map((q) => ({ q, models: find(q, n) })) }),
     /** The candidates photographed side by side, 15 to a sheet. */
     lineup: ({ uids }) => alone(async () => { const film = { seconds: 1, scale: 0.5, fade: false, shots: [{ id: "lineup", from: 0, to: 1, world: "lineup", dof: 0, p: { models: uids.map((uid, i) => ({ as: `m${i}`, uid })) } }] }; const [f] = await stills(film, dir, [0.5], `lineup-${++n}`), w = 1080, h = 1920, cell = (h * 1.0) / 5.334, label = uids.map((_, i) => `<text x="${(i % 3) * 360 + 24}" y="${960 - (1.95 - Math.floor(i / 3) + 0.42) * (h / 5.334) + 34}" font-family="sans-serif" font-size="40" font-weight="700" fill="#ffd27a">${i + 1}</text>`).join(""); void cell; const jpg = await sharp(f).composite([{ input: Buffer.from(`<svg width="${w}" height="${h}">${label}</svg>`) }]).jpeg({ quality: 82 }).toBuffer(); return { picture: jpg.toString("base64") }; }),
+    /** Fetches a landscape and says where the ground is high and where the sea is. */
+    land: ({ lat, lon, km, season }) => alone(async () => { try { const g = await place({ lat, lon, km, season }, `${dir}/places`); return { km: g.km, land: g.land }; } catch (e) { return { error: why(e) }; } }),
     /** Test pictures of one shot, or of a whole film, with what can be measured about them. */
     stills: ({ film, times, wide = 540 }) => alone(async () => {
       for (const s of film.shots) if (s.world === "custom") { const bad = checkCode(s.p.code); if (bad) return { error: bad }; }

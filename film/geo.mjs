@@ -53,10 +53,10 @@ async function colours(lat, lon, km, n, season) {
 }
 /** Fetches a place once and keeps it: a height map, a colour picture and what they mean. */
 export async function place({ lat, lon, km = 24, season = "" }, dir, { grid = 768, side = 3072 } = {}) {
-  km = Math.max(4, Math.min(400, km)); const id = `place-${lat.toFixed(3)}-${lon.toFixed(3)}-${km}${season && `-${season}`}`.replaceAll(".", "_"), to = `${dir}/${id}`; mkdirSync(dir, { recursive: true }); if (existsSync(`${to}.json`)) return JSON.parse(readFileSync(`${to}.json`));
+  km = Math.max(4, Math.min(400, km)); const id = `place-${lat.toFixed(3)}-${lon.toFixed(3)}-${km}${season && `-${season}`}`.replaceAll(".", "_"), to = `${dir}/${id}`; mkdirSync(dir, { recursive: true }); if (existsSync(`${to}.json`)) { const had = JSON.parse(readFileSync(`${to}.json`)); if (had.land) return had; }
   const [h, c] = await Promise.all([heights(lat, lon, km, grid), km > 220 ? { cover: 0, dates: [] } : colours(lat, lon, km, side, season)]); let lo = Infinity, hi = -Infinity; for (const x of h) { if (x < lo) lo = x; if (x > hi) hi = x; } lo = Math.max(lo, -200);
   const b = Buffer.alloc(grid * grid * 3); h.forEach((x, k) => { const v = Math.round(((Math.max(lo, x) - lo) / Math.max(1, hi - lo)) * 65535); b[k * 3] = v >> 8; b[k * 3 + 1] = v & 255; }); await sharp(b, { raw: { width: grid, height: grid, channels: 3 } }).png().toFile(`${to}-h.png`);
   if (c.cover > 0.5) await sharp(c.rgb, { raw: { width: side, height: side, channels: 3 } }).jpeg({ quality: 92 }).toFile(`${to}-c.jpg`);
-  const meta = { id, lat, lon, km, grid, lo, hi, height: `${id}-h.png`, colour: c.cover > 0.5 ? `${id}-c.jpg` : "", cover: c.cover, dates: c.dates }; writeFileSync(`${to}.json`, JSON.stringify(meta)); return meta;
+  const land = Array.from({ length: 10 }, (_, j) => Array.from({ length: 10 }, (_, i) => { let m = 0; for (let y = Math.floor((j * grid) / 10); y < ((j + 1) * grid) / 10; y += 3) for (let x = Math.floor((i * grid) / 10); x < ((i + 1) * grid) / 10; x += 3) m = Math.max(m, h[y * grid + x]); return Math.round(m); })), meta = { id, lat, lon, km, grid, lo, hi, land, height: `${id}-h.png`, colour: c.cover > 0.5 ? `${id}-c.jpg` : "", cover: c.cover, dates: c.dates }; writeFileSync(`${to}.json`, JSON.stringify(meta)); return meta;
 }
 if (process.argv[1]?.endsWith("geo.mjs") && process.argv[2]) console.log(await place({ lat: +process.argv[2], lon: +process.argv[3], km: +(process.argv[4] ?? 24), season: process.argv[5] ?? "" }, process.argv[6] ?? "data"));
