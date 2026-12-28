@@ -25,7 +25,7 @@ export async function remove(who, x) {
   await put("settings", b); data.bin.set(id, structuredClone(b)); // Kept first, so nothing is lost if the connection breaks in between.
   if (isFacts(v)) { const s = { ...P.stub(v), stage: "deleted" }; await put("videos", s); data.videos.set(id, s); } else { if (comesWithPage(id)) await hide(id, true); const db = await store; await db?.doc(`videos/${id}`).delete(); data.videos.delete(id); }
   for (const y of open) await setTask(y, "dropped", "Farah deleted the video.");
-  log(WHO, `Deleted "${v.title}": ${why}`, true, { kind: "delete", target: "videos-deleted" }); work.notify(); return `"${v.title}" is deleted. The CEO can put it back for ${KEEP} days, under Videos, Deleted.`;
+  log(WHO, `Deleted "${v.title}": ${why}`, true, { kind: "delete", target: `${["idea", "rejected", "passed"].includes(b.video.stage) ? "ideas" : "videos"}-deleted` }); work.notify(); return `"${v.title}" is deleted. The CEO can put it back for ${KEEP} days, under ${["idea", "rejected", "passed"].includes(b.video.stage) ? "Ideas" : "Video Vault"}, Deleted.`;
 }
 export async function restore(id) {
   const b = data.bin.get(id); if (!b) throw new Problem("It is no longer kept."); const v = structuredClone(b.video); if (comesWithPage(id)) await hide(id, false); if (v.kind !== "mine") await put("videos", v); data.videos.set(id, v);

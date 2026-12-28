@@ -25,6 +25,8 @@ export const ideas = () => facts().filter((v) => v.stage === "idea").sort((a, b)
 /** Approved and not finished, in the order they are made: what the CEO sent back, what is already begun, then what goes out first. */
 export const queue = () => facts().filter((v) => v.stage === "approved").sort((a, b) => (b.fixing ? 1 : 0) - (a.fixing ? 1 : 0) || (b.started ? 1 : 0) - (a.started ? 1 : 0) || String(a.target ?? "").localeCompare(String(b.target ?? "")) || a.approved - b.approved);
 export const completed = () => facts().filter((v) => v.stage === "completed");
+/** Finished for good: nothing left to decide, correct or put in. */
+export const vault = () => completed().filter((v) => !toApprove().includes(v) && !(v.stale && !v.published) && !v.failed);
 const dayOf = (t) => new Date(t).toLocaleDateString("en-CA", { timeZone: "Asia/Kuala_Lumpur" });
 /** How far a video has come, counted in stages. A stage counts only when all before it are done. */
 /** What Farah confirmed on the storyboard. Any later change to the words on screen, the script or a picture needs a new yes. */
