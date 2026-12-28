@@ -325,7 +325,7 @@ const act = {
     } finally { sign(label, false); }
     say("Saved. Look in your downloads or photos."); v.downloaded = Date.now(); put("videos", v).catch(() => {});
   },
-  async "bin-back"(d) { const v = await bin.restore(d.id); go(v.stage === "idea" ? "#ideas" : v.kind === "facts" ? `#video-${v.id}` : "#videos-earlier"); render(true); say("It is back."); },
+  async "bin-back"(d) { const v = await bin.restore(d.id); go(v.stage === "idea" ? "#ideas" : v.kind === "facts" ? `#video-${v.id}` : v.kind === "mine" ? "#videos-mine" : "#videos-earlier"); render(true); say("It is back."); },
   async "bin-erase"(d, f, el) { if (el.dataset.sure !== "1") { el.dataset.sure = "1"; el.textContent = "Press again to erase for good"; return; } await bin.erase(d.id); render(true); say("Erased."); },
   async delete(d, f, el) { if (el.dataset.sure !== "1") { el.dataset.sure = "1"; el.textContent = "Press again to delete for good"; return; } const v = video(d); quiet(); for (const t of desk.tasksOf(v.id)) if (t.status === "open" || t.status === "doing") await desk.setTask(t.id, "dropped", "ceo"); if (v.kind === "facts") await P.remove(v); else await P.removeOld(v); if (v.kind === "facts") for (const t of [...data.tasks.values()]) if (t.plan && t.video === v.id && !["done", "dropped"].includes(t.status)) await plan.save({ ...t, status: "dropped" }); delete takes[v.id]; go(v.kind === "facts" ? "#videos" : "#videos-earlier"); say("Deleted."); },
   async "chat-do"(d) {

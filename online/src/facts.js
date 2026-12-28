@@ -393,7 +393,7 @@ Being made or waiting in line: ${queue().map((v) => `"${v.title}" at ${STEPS[Mat
 Finished: ${done.slice(0, 10).map((v) => `"${v.title}" [${v.published ? `published ${v.published}` : "not published yet"}${v.stale ? ", has changes that are not in the MP4 yet" : ""}]`).join("; ") || "none yet"}.
 ${now ? `Latest notes between colleagues on "${now.title}": ${now.notes.slice(-8).map((n) => `${TEAM[n.from]?.name ?? "Someone"}${TEAM[n.to] ? ` to ${TEAM[n.to].name}` : ""}: ${n.text.slice(0, 220)}`).join(" / ")}\n` : ""}Made by the CEO before the studio, and our quality benchmark: ${DONE.map(([c]) => c).join(", ")}.
 Scenes of the newest finished video: ${done[0]?.script.scenes.map((s, i) => `${i}: ${s.label ?? s.title}${s.big ? ` / ${s.big}` : ""}`).join("; ") ?? "none"}.
-Turned down before: ${facts().filter((v) => v.stage === "rejected").slice(0, 10).map((v) => `"${v.title}"`).join(", ") || "none"}.
+Turned down before: ${facts().filter((v) => v.stage === "rejected").slice(0, 10).map((v) => `"${v.title}" (id ${v.id})`).join(", ") || "none"}.
 Standing rules from the CEO: ${S.rules || "none"}. Likes: ${S.topics || "anything surprising"}. Avoid: ${S.avoid || "nothing noted"}.
 Saved decisions${talk ? "" : " from the group chats and this chat"}: ${agreed.map((d) => `${d.title}: ${d.decisions.join("; ")}`).join(" / ") || "none"}.`;
 };
