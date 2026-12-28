@@ -25,7 +25,7 @@ export function measure(v, m) {
     ["Every fact used has a source and a second check", facts.length === 5 && facts.every((x) => v.facts[x.fact]?.sources.length), "researcher"],
     ["Every figure on screen and in the narration is in its source", facts.every((x) => !strange(shown(x), v.facts[x.fact].text).length), "copywriter"],
     ["A different picture for every fact", new Set(S.map((x) => x.picture).filter(Boolean)).size === 6, "creative"],
-    ["Title, captions, hashtags, call to action and pinned comment are ready", Boolean(v.captions?.title && v.captions.cta && v.captions.pinned && list5(v.captions).length), "copywriter"],
+    ["Title, captions, hashtags and pinned comment are ready", Boolean(v.captions?.title && v.captions.pinned && list5(v.captions).length), "copywriter"],
     ["No worn-out phrases", !S.some((x) => STALE.test(x.say)), "copywriter"],
   ].map(([text, ok, who, scenes]) => ({ text, ok: Boolean(ok), who, ...(scenes?.length && { scenes }) }));
 }
@@ -41,7 +41,7 @@ THE FILE:
 ${report(m)}
 ${STANDARD_TEXT}
 SCENES, starting at ${list(v.starts).map((t) => t.toFixed(1)).join(", ")} seconds:\n${S.map((s, i) => `${i}. Narration: "${s.say}" On screen: ${s.role === "fact" ? `${[s.before, s.big, s.unit].filter(Boolean).join(" ")} / ${s.cap} / ${s.sub} / ${s.cap2} / ${s.sub2}${s.tag ? ` / ${s.tag}` : ""}${s.tag2 ? ` / ${s.tag2}` : ""}. Checked fact: ${v.facts[s.fact].text}` : `${s.title} ${s.title2} / ${s.cap} / ${s.sub}`}${s.picture ? ` Picture: ${s.picture}` : ""}${s.doubt ? ` Danial was not happy with this picture: ${s.doubt}` : ""}`).join("\n")}
-POSTING TEXTS: title "${v.captions.title}". TikTok: ${v.captions.tiktok} Instagram: ${v.captions.instagram} YouTube: ${v.captions.youtube} Call to action: ${v.captions.cta} Pinned comment: ${v.captions.pinned} Hashtags: ${list5(v.captions).join(", ")}
+POSTING TEXTS: title "${v.captions.title}". TikTok: ${v.captions.tiktok} Instagram: ${v.captions.instagram} YouTube: ${v.captions.youtube} Pinned comment: ${v.captions.pinned} Hashtags: ${list5(v.captions).join(", ")}
 MEASURED: ${checks.map((c) => `${c.ok ? "passed" : "FAILED"}: ${c.text}`).join("; ")}. You did not hear the voice yourself, so never call a scene rushed or slow when the pace check passed. Speech recognition misspells names, so only a passage that came out as something else entirely is a sign of an unclear voice.
 ${round ? `This is check ${round + 1}. You sent back: ${list(v.qc?.problems).filter((p) => p.serious).map((p) => `scene ${p.scene}: ${p.problem}`).join("; ")}. First see whether that was fixed. Bring up something new only if it is serious.\n` : ""}Look at accuracy against the checked facts, spelling, captions, whether each picture shows what is being said, the hook, the storytelling, repetition and the posting texts. "serious" is true when a viewer would notice it as wrong or weak, or when it is clearly below the benchmark. Taste and tiny details are not serious. Do not approve because the work is done, and do not invent problems to look strict.
 area is one of: ${Object.keys(FIXER).join(", ")}. "picture" means the drawing is badly made, "idea" means the picture shows the wrong thing and needs a new concept.
